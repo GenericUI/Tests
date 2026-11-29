@@ -44,7 +44,7 @@ class WebTestRunnerFragment : Fragment() {
         level = 5
     ).apply {
         id = "runner-suite-title"
-        getBootstrap().fontWeight = FontWeight.BOLD
+        bootstrap.fontWeight = FontWeight.BOLD
     }
 
     val currentStatusBadge: Badge = Badge(
@@ -86,14 +86,14 @@ class WebTestRunnerFragment : Fragment() {
         controller.onStatusUpdated = { suiteName, banner, passed, failed, latestLog ->
             suiteTitleHeading.text = suiteName
             currentStatusBadge.text = banner
-            currentStatusBadge.type = when {
+            currentStatusBadge.bootstrap.type = when {
                 failed > 0 -> BootstrapType.DANGER
                 passed > 0 -> BootstrapType.SUCCESS
                 else -> BootstrapType.INFO
             }
             passedCountBadge.text = "Passed: $passed"
             failedCountBadge.text = "Failed: $failed"
-            failedCountBadge.type = if (failed > 0) BootstrapType.DANGER else BootstrapType.SECONDARY
+            failedCountBadge.bootstrap.type = if (failed > 0) BootstrapType.DANGER else BootstrapType.SECONDARY
             latestConsoleText.text = latestLog
         }
         ensureUiBuilt()
@@ -142,16 +142,16 @@ class WebTestRunnerFragment : Fragment() {
 
         val statusHeader = HStack(gap = SpacingScale.THREE).apply {
             id = "runner-hud-bar"
-            setAlignItems(AlignItems.CENTER)
-            setJustifyContent(JustifyContent.BETWEEN)
-            getBootstrap().apply {
+            bootstrap.apply {
+                alignItems = AlignItems.CENTER
+                justifyContent = JustifyContent.BETWEEN
                 paddingX = SpacingScale.THREE
                 paddingY = SpacingScale.TWO
             }
             addChild(suiteTitleHeading)
             addChild(
                 HStack(gap = SpacingScale.TWO).apply {
-                    setAlignItems(AlignItems.CENTER)
+                    bootstrap.alignItems = AlignItems.CENTER
                     addChild(currentStatusBadge)
                     addChild(passedCountBadge)
                     addChild(failedCountBadge)
@@ -161,8 +161,8 @@ class WebTestRunnerFragment : Fragment() {
 
         val rootLayout = VStack(gap = SpacingScale.TWO).apply {
             id = "runner-root-layout"
-            getBootstrap().apply {
-                paddingAll = SpacingScale.TWO
+            bootstrap.apply {
+                padding = SpacingScale.TWO
             }
             addChild(statusHeader)
             addChild(webView)

@@ -17,9 +17,10 @@ import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssResolveContext
+import com.nexustools.genericui.style.css.CssTransform
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
 import com.nexustools.genericui.style.theme.ThemeConfig
-import com.nexustools.genericui.style.transition.CssTransform2D
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -139,15 +140,9 @@ class JestElectricRenderContext(
     }
 
     fun resolveEffectiveCssPosition(comp: AbstractComponent): CssPosition {
-        comp.style.getPosition()?.let { return it }
-        when (comp.computedStyle?.position?.trim()?.lowercase()) {
-            "relative" -> return CssPosition.RELATIVE
-            "absolute" -> return CssPosition.ABSOLUTE
-            "fixed" -> return CssPosition.FIXED
-            "sticky" -> return CssPosition.STICKY
-            "static" -> return CssPosition.STATIC
-        }
-        return when (comp.positionMode ?: comp.getBootstrap().getPosition()) {
+        comp.style.position?.let { return it }
+        comp.computedStyle?.position?.let { return it }
+        return when (comp.bootstrap.position) {
             PositionMode.RELATIVE -> CssPosition.RELATIVE
             PositionMode.ABSOLUTE -> CssPosition.ABSOLUTE
             PositionMode.FIXED -> CssPosition.FIXED
@@ -156,14 +151,11 @@ class JestElectricRenderContext(
         }
     }
 
-    fun resolveEffectiveTransform2D(comp: AbstractComponent): CssTransform2D {
-        comp.style.getTransform()?.let { return it }
-        comp.computedStyle?.transform2D?.let { return it }
-        return CssTransform2D.parse(comp.computedStyle?.transform)
-    }
+    fun resolveEffectiveTransform(comp: AbstractComponent): CssTransform =
+        comp.style.transform ?: comp.computedStyle?.transform ?: CssTransform.IDENTITY
 
     fun resolveEffectiveZIndex(comp: AbstractComponent): Int =
-        comp.style.getZIndex()
+        comp.style.zIndex
             ?: comp.computedStyle?.zIndex
             ?: comp.getAttribute("z-index")?.toIntOrNull()
             ?: comp.getAttribute("zIndex")?.toIntOrNull()
@@ -171,19 +163,21 @@ class JestElectricRenderContext(
             ?: 0
 
     fun isPointerEventsNone(comp: AbstractComponent): Boolean =
-        comp.style.getPointerEvents() == CssPointerEvents.NONE ||
+        comp.style.pointerEvents == CssPointerEvents.NONE ||
             comp.computedStyle?.pointerEventsEnabled == false ||
-            comp.getBootstrap().getPointerEvents() == BootstrapPointerEvents.NONE ||
+            comp.bootstrap.pointerEvents == BootstrapPointerEvents.NONE ||
             comp.getAttribute("pointer-events")?.equals("none", ignoreCase = true) == true ||
             comp.getAttribute("layerPassThrough")?.equals("true", ignoreCase = true) == true ||
             comp.hasClass("gui-layer-pass-through")
 
-    private fun resolveEdgeOffsetPx(len: CssLength?, cssRaw: String?, basisPx: Int): Float? {
-        val eff = len ?: cssRaw?.trim()?.takeIf { it.isNotEmpty() }?.let { CssLength.parse(it) } ?: return null
+    private fun resolveEdgeOffsetPx(len: CssLength?, csLen: CssLength?, basisPx: Int): Float? {
+        val eff = len ?: csLen ?: return null
         return eff.resolvePx(
-            referencePx = basisPx.toFloat(),
-            viewportWidthPx = width.toFloat(),
-            viewportHeightPx = height.toFloat()
+            CssResolveContext(
+                referenceBasisPx = basisPx.toFloat(),
+                viewportWidthPx = width.toFloat(),
+                viewportHeightPx = height.toFloat()
+            )
         )
     }
 
@@ -193,14 +187,12 @@ class JestElectricRenderContext(
         val cs = comp.computedStyle
         if (pos == CssPosition.ABSOLUTE || pos == CssPosition.FIXED) {
             val cb = if (pos == CssPosition.FIXED) RectInt(0, 0, width, height) else containingBlock
-            val leftPx = resolveEdgeOffsetPx(style.getLeft(), cs?.left, cb.w)
-            val rightPx = resolveEdgeOffsetPx(style.getRight(), cs?.right, cb.w)
-            val topPx = resolveEdgeOffsetPx(style.getTop(), cs?.top, cb.h)
-            val bottomPx = resolveEdgeOffsetPx(style.getBottom(), cs?.bottom, cb.h)
-            val explicitW = comp.widthPx
-                ?: resolveEdgeOffsetPx(style.getWidth(), cs?.width, cb.w)?.roundToInt()
-            val explicitH = comp.heightPx
-                ?: resolveEdgeOffsetPx(style.getHeight(), cs?.height, cb.h)?.roundToInt()
+            val leftPx = resolveEdgeOffsetPx(style.left, cs?.left, cb.w)
+            val rightPx = resolveEdgeOffsetPx(style.right, cs?.right, cb.w)
+            val topPx = resolveEdgeOffsetPx(style.top, cs?.top, cb.h)
+            val bottomPx = resolveEdgeOffsetPx(style.bottom, cs?.bottom, cb.h)
+            val explicitW = resolveEdgeOffsetPx(style.width, cs?.width, cb.w)?.roundToInt()
+            val explicitH = resolveEdgeOffsetPx(style.height, cs?.height, cb.h)?.roundToInt()
             val bw = when {
                 explicitW != null -> explicitW.coerceAtLeast(1)
                 leftPx != null && rightPx != null -> (cb.w - leftPx - rightPx).roundToInt().coerceAtLeast(1)
@@ -223,17 +215,15 @@ class JestElectricRenderContext(
             }
             return RectInt(bx, by, bw, bh)
         }
-        val ew = (comp.widthPx
-            ?: resolveEdgeOffsetPx(style.getWidth(), cs?.width, containingBlock.w)?.roundToInt()
+        val ew = (resolveEdgeOffsetPx(style.width, cs?.width, containingBlock.w)?.roundToInt()
             ?: flowW).coerceAtLeast(1)
-        val eh = (comp.heightPx
-            ?: resolveEdgeOffsetPx(style.getHeight(), cs?.height, containingBlock.h)?.roundToInt()
+        val eh = (resolveEdgeOffsetPx(style.height, cs?.height, containingBlock.h)?.roundToInt()
             ?: flowH).coerceAtLeast(1)
         if (pos == CssPosition.RELATIVE) {
-            val leftPx = resolveEdgeOffsetPx(style.getLeft(), cs?.left, containingBlock.w)
-            val rightPx = resolveEdgeOffsetPx(style.getRight(), cs?.right, containingBlock.w)
-            val topPx = resolveEdgeOffsetPx(style.getTop(), cs?.top, containingBlock.h)
-            val bottomPx = resolveEdgeOffsetPx(style.getBottom(), cs?.bottom, containingBlock.h)
+            val leftPx = resolveEdgeOffsetPx(style.left, cs?.left, containingBlock.w)
+            val rightPx = resolveEdgeOffsetPx(style.right, cs?.right, containingBlock.w)
+            val topPx = resolveEdgeOffsetPx(style.top, cs?.top, containingBlock.h)
+            val bottomPx = resolveEdgeOffsetPx(style.bottom, cs?.bottom, containingBlock.h)
             val dx = (leftPx ?: -(rightPx ?: 0f)).roundToInt()
             val dy = (topPx ?: -(bottomPx ?: 0f)).roundToInt()
             return RectInt(flowX + dx, flowY + dy, ew, eh)
@@ -242,11 +232,12 @@ class JestElectricRenderContext(
     }
 
     fun applyTransformToBox(comp: AbstractComponent, box: RectInt): RectInt {
-        val tf = resolveEffectiveTransform2D(comp)
-        if (tf == CssTransform2D.IDENTITY) return box
+        val tf = resolveEffectiveTransform(comp)
+        if (tf.isIdentity) return box
         val (dx, dy) = tf.resolveTranslationPx(box.w, box.h)
-        val scaledW = (box.w * abs(tf.scaleX)).roundToInt().coerceAtLeast(1)
-        val scaledH = (box.h * abs(tf.scaleY)).roundToInt().coerceAtLeast(1)
+        val (sx, sy) = tf.resolveScale()
+        val scaledW = (box.w * abs(sx)).roundToInt().coerceAtLeast(1)
+        val scaledH = (box.h * abs(sy)).roundToInt().coerceAtLeast(1)
         val finalX = (box.x + dx + (box.w - scaledW) / 2f).roundToInt()
         val finalY = (box.y + dy + (box.h - scaledH) / 2f).roundToInt()
         return RectInt(finalX, finalY, scaledW, scaledH)

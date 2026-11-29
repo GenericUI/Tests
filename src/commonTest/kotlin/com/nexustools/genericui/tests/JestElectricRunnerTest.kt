@@ -22,15 +22,15 @@ import com.nexustools.genericui.component.form.RangeSlider
 import com.nexustools.genericui.component.form.Select
 import com.nexustools.genericui.component.form.SelectOption
 import com.nexustools.genericui.component.form.Slider
-import com.nexustools.genericui.component.form.styled.StyledSlider
 import com.nexustools.genericui.component.form.Switch
 import com.nexustools.genericui.component.form.TextField
+import com.nexustools.genericui.component.form.styled.StyledSlider
 import com.nexustools.genericui.component.fragment.Fragment
 import com.nexustools.genericui.component.fragment.FragmentBundle
 import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.component.layout.HStack
-import com.nexustools.genericui.component.layout.styled.StyledContainer
 import com.nexustools.genericui.component.layout.VStack
+import com.nexustools.genericui.component.layout.styled.StyledContainer
 import com.nexustools.genericui.component.navigation.Breadcrumb
 import com.nexustools.genericui.component.navigation.BreadcrumbItem
 import com.nexustools.genericui.component.shell.Application
@@ -47,6 +47,7 @@ import com.nexustools.genericui.component.typography.Blockquote
 import com.nexustools.genericui.component.typography.CodeBlock
 import com.nexustools.genericui.component.typography.Heading
 import com.nexustools.genericui.component.typography.Text
+import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.enums.bootstrap.BootstrapPointerEvents
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
@@ -56,33 +57,39 @@ import com.nexustools.genericui.enums.css.CssPosition
 import com.nexustools.genericui.enums.dock.DockPosition
 import com.nexustools.genericui.enums.fragment.FragmentState
 import com.nexustools.genericui.enums.system.BackendTarget
+import com.nexustools.genericui.image.ImageBuffer
+import com.nexustools.genericui.image.PixelFormat
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssEdgeLengths
+import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
+import com.nexustools.genericui.style.theme.ThemeConfig
 import com.nexustools.genericui.style.transition.CssTimingFunction
-import com.nexustools.genericui.style.transition.CssTransform2D
+import com.nexustools.genericui.test.jestelectric.render.JestElectricButtonRenderUtil
 import com.nexustools.genericui.test.jestelectric.render.JestElectricContainerChromeRenderUtil
 import com.nexustools.genericui.test.jestelectric.render.JestElectricControlTintRenderUtil
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import com.nexustools.genericui.test.jestelectric.render.JestElectricRenderContext
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import kotlinx.coroutines.delay
 
 /**
  * Self-tests for `JestElectricRunner` (`:tests`), verifying Jest BDD matchers,
- * Robolectric-style `Application` and `Fragment` lifecycle controllers, scene-graph queries,
- * menu bar invocations, dock workspace traversal, and multi-target registry dispatch.
+ * `knode:jest` suspend hooks/tests, asymmetric matchers, `.resolves`/`.rejects`, fake timers,
+ * component tree snapshots, Robolectric-style `Application` and `Fragment` lifecycle controllers,
+ * scene-graph queries, menu bar invocations, dock workspace traversal, and multi-target dispatch.
  */
-class JestElectricRunnerTest {
+@JestSuite
+val jestElectricRunnerCoreSuite: JestSuiteNode = jestSuite("JestElectricRunnerTest") {
 
-    @Test
-    fun testJestExpectationMatchersAndHooks() {
+    it("evaluates JestExpectation matchers and nested lifecycle hooks via knode:jest") {
         val lifecycleOrder = mutableListOf<String>()
 
-        val report = JestElectricRunner.describe("JestExpectation & Hooks Suite", visualOnWindows = false) {
+        val report = JestElectricRunner.runSuiteAsync("JestExpectation & Hooks Suite", visualOnWindows = false) {
             beforeAll {
                 lifecycleOrder.add("beforeAll")
             }
@@ -96,7 +103,7 @@ class JestElectricRunnerTest {
                 lifecycleOrder.add("afterEach")
             }
 
-            it("validates scalar, collection, and inverted matchers") {
+            it("validates scalar, collection, inverted, asymmetric, and suspend matchers") {
                 lifecycleOrder.add("test1")
                 expect(2 + 2).toBe(4)
                 expect("genericui").not.toBe("other")
@@ -109,6 +116,15 @@ class JestElectricRunnerTest {
                 expect("non-null").toBeNotNull()
                 expect(true).toBeTruthy()
                 expect(false).toBeFalsy()
+                expect(mapOf("runner" to "knode:jest", "count" to 42))
+                    .toEqual(mapOf("runner" to expectMatchers.stringContaining("jest"), "count" to expectMatchers.any(Int::class)))
+                expectAsync {
+                    delay(1L)
+                    "resolved-ok"
+                }.resolves.toBe("resolved-ok")
+                expectAsync {
+                    throw IllegalArgumentException("boom")
+                }.rejects.toThrow("boom")
             }
 
             describe("nested suite") {
@@ -119,21 +135,20 @@ class JestElectricRunnerTest {
             }
         }
 
-        assertTrue(report.allPassed)
-        assertEquals(2, report.totalCount)
-        assertEquals(2, report.passedCount)
-        assertEquals(0, report.failedCount)
-        assertTrue(lifecycleOrder.contains("beforeAll"))
-        assertTrue(lifecycleOrder.contains("afterAll"))
+        expect(report.allPassed).toBe(true)
+        expect(report.totalCount).toBe(2)
+        expect(report.passedCount).toBe(2)
+        expect(report.failedCount).toBe(0)
+        expect(lifecycleOrder).toContain("beforeAll")
+        expect(lifecycleOrder).toContain("afterAll")
     }
 
-    @Test
-    fun testRoboAppControllerInteractionsAndMenus() {
+    it("drives RoboAppController UI interactions and MenuBar triggers") {
         var clickCount = 0
         var lastTypedText = ""
         var menuSaved = false
 
-        JestElectricRunner.describe("RoboAppController UI Suite", visualOnWindows = false) {
+        val report = JestElectricRunner.runSuiteAsync("RoboAppController UI Suite", visualOnWindows = false) {
             it("mounts Application, queries components, dispatches clicks/typing, and triggers MenuBar items") {
                 val appController = launchApp(visualOnWindows = false) {
                     val root = Container("app-root")
@@ -225,15 +240,20 @@ class JestElectricRunnerTest {
 
                 appController.clickMenu("File", "Save Project")
                 expect(menuSaved).toBe(true)
+
+                expect(appController.findById("status-label")).toMatchInlineSnapshot(
+                    "<Text id=\"status-label\" class=\"status-badge\">Project: VectorStudio</Text>"
+                )
             }
         }
+
+        expect(report.allPassed).toBe(true)
     }
 
-    @Test
-    fun testRoboFragmentControllerLifecycleAndDockWorkspaceInspection() {
+    it("drives RoboFragmentController lifecycle and DockWorkspace traversal") {
         val events = mutableListOf<String>()
 
-        JestElectricRunner.describe("Fragment Lifecycle & DockWorkspace Suite", visualOnWindows = false) {
+        val report = JestElectricRunner.runSuiteAsync("Fragment Lifecycle & DockWorkspace Suite", visualOnWindows = false) {
             it("drives Fragment through CREATED -> RESUMED -> STOPPED -> DESTROYED and inspects DockWorkspace") {
                 val controller = launchFragment {
                     object : Fragment() {
@@ -317,11 +337,11 @@ class JestElectricRunnerTest {
                 appCtrl.findById("frag-app-title").assertTextEquals("FragmentApp Ready")
             }
         }
+
+        expect(report.allPassed).toBe(true)
     }
 
-    @Test
-    fun testSnapshotRendererModularRenderUtilsAndFlexWrap() {
-        // 1. Verify offscreen native control sprite + tinting preserves bevel luminance deltas
+    it("renders snapshot modular utilities and FlexWrap layout") {
         val untinted = JestElectricControlTintRenderUtil.renderNativeControlSpriteOffscreen(
             w = 80,
             h = 28,
@@ -342,12 +362,11 @@ class JestElectricRunnerTest {
         )
         val untintedMid = untinted.getPixel(40, 14)
         val tintedMid = tinted.getPixel(40, 14)
-        assertNotEquals(untintedMid.r, tintedMid.r, "Tinted offscreen button must reflect BootstrapType DANGER red channel")
+        expect(tintedMid.r).not.toBe(untintedMid.r)
         val tintedTopBevel = tinted.getPixel(40, 1)
         val tintedBottomBevel = tinted.getPixel(40, 26)
-        assertTrue(tintedTopBevel.r >= tintedBottomBevel.r, "Top specular bevel must remain brighter than bottom bevel after tinting")
+        expect(tintedTopBevel.r).toBeGreaterThanOrEqual(tintedBottomBevel.r)
 
-        // 2. Verify FlexWrap.WRAP natural height increases when wrapping across multiple lines
         val wrappedRow = HStack(gapPx = 8).apply {
             bootstrap.flexWrap = FlexWrap.WRAP
             for (i in 1..6) {
@@ -362,9 +381,8 @@ class JestElectricRunnerTest {
         }
         val wrappedEstH = JestElectricContainerChromeRenderUtil.estimateNaturalHeight(wrappedRow, availW = 280)
         val unwrappedEstH = JestElectricContainerChromeRenderUtil.estimateNaturalHeight(unwrappedRow, availW = 280)
-        assertTrue(wrappedEstH > unwrappedEstH, "FlexWrap.WRAP HStack must estimate multi-line height ($wrappedEstH > $unwrappedEstH)")
+        expect(wrappedEstH).toBeGreaterThan(unwrappedEstH)
 
-        // 3. Render full Application exercising all 12 JestElectric*RenderUtil classes
         val root = VStack(gapPx = 8).apply {
             addChild(Heading("RenderUtil Suite", level = 2).apply {
                 style.textTransform = TextTransform.UPPERCASE
@@ -372,9 +390,9 @@ class JestElectricRunnerTest {
             addChild(Breadcrumb().setItems(listOf(BreadcrumbItem("home", "Home"), BreadcrumbItem("tests", "Tests", isActive = true))))
             addChild(wrappedRow)
             addChild(StyledContainer().apply {
-                backgroundColor = RgbaColor(30, 58, 138)
+                style.backgroundColor = RgbaColor(30, 58, 138)
                 addChild(StyledButton("Custom Styled Button").apply {
-                    backgroundColor = RgbaColor(16, 185, 129)
+                    style.backgroundColor = RgbaColor(16, 185, 129)
                 })
             })
             addChild(Blockquote("Modular rendering architecture", footerCitation = "GenericUI"))
@@ -388,19 +406,18 @@ class JestElectricRunnerTest {
         }
         val app = Application(initialContent = root, title = "Modular Snapshot Test")
         val snapshot = JestElectricComponentSnapshotRenderer.renderApplication(app, width = 640, height = 480)
-        assertEquals(640, snapshot.width)
-        assertEquals(480, snapshot.height)
+        expect(snapshot.width).toBe(640)
+        expect(snapshot.height).toBe(480)
     }
 
-    @Test
-    fun testSnapshotRendererAppliesBackdropBlurToStyledContainerAndStyledButton() {
+    it("applies snapshot backdrop blur to StyledContainer and StyledButton") {
         val w = 120
         val h = 80
-        fun createSplitSeamBuffer(): com.nexustools.genericui.image.ImageBuffer =
-            com.nexustools.genericui.image.ImageBuffer(
+        fun createSplitSeamBuffer(): ImageBuffer =
+            ImageBuffer(
                 width = w,
                 height = h,
-                pixelFormat = com.nexustools.genericui.image.PixelFormat.RGBA_8888
+                pixelFormat = PixelFormat.RGBA_8888
             ).also { imageBuffer ->
                 for (py in 0 until h) {
                     for (px in 0 until w) {
@@ -413,13 +430,11 @@ class JestElectricRunnerTest {
                 }
             }
 
-        fun createBackdropTestContext(
-            imageBuffer: com.nexustools.genericui.image.ImageBuffer
-        ): com.nexustools.genericui.test.jestelectric.render.JestElectricRenderContext =
-            com.nexustools.genericui.test.jestelectric.render.JestElectricRenderContext(
+        fun createBackdropTestContext(imageBuffer: ImageBuffer): JestElectricRenderContext =
+            JestElectricRenderContext(
                 buffer = imageBuffer,
                 isDark = true,
-                themeConfig = com.nexustools.genericui.style.theme.ThemeConfig(),
+                themeConfig = ThemeConfig(),
                 backendTarget = "windows",
                 bgWindow = RgbaColor(18, 18, 22),
                 bgSurface = RgbaColor(24, 24, 30),
@@ -440,8 +455,8 @@ class JestElectricRunnerTest {
 
         val buf = createSplitSeamBuffer()
         val glass = StyledContainer().apply {
-            backgroundColor = RgbaColor(0, 0, 0, 0)
-            setBackdropBlur(6)
+            style.backgroundColor = RgbaColor(0, 0, 0, 0)
+            style.backdropFilter = CssFilter.blur(CssLength.px(6))
         }
         val ctx = createBackdropTestContext(buf)
         JestElectricContainerChromeRenderUtil.renderContainerChromeBackgroundAndBorder(
@@ -453,18 +468,18 @@ class JestElectricRunnerTest {
             comp = glass
         )
         val seamPixel = buf.getPixel(59, 40)
-        assertTrue(seamPixel.b > 25, "Expected snapshot backdrop blur to blend blue across seam, got $seamPixel")
-        assertTrue(seamPixel.r < 225, "Expected snapshot backdrop blur to blur red at seam, got $seamPixel")
+        expect(seamPixel.b).toBeGreaterThan(25)
+        expect(seamPixel.r).toBeLessThan(225)
 
         val btnBuf = createSplitSeamBuffer()
         val glassBtn = StyledButton("").apply {
-            backgroundColor = RgbaColor(0, 0, 0, 0)
-            borderWidthPx = 0f
-            setBackdropBlur(6)
+            style.backgroundColor = RgbaColor(0, 0, 0, 0)
+            style.borderWidth = CssEdgeLengths.ZERO
+            style.backdropFilter = CssFilter.blur(CssLength.px(6))
         }
         val btnCtx = createBackdropTestContext(btnBuf)
-        assertTrue(
-            com.nexustools.genericui.test.jestelectric.render.JestElectricButtonRenderUtil.render(
+        expect(
+            JestElectricButtonRenderUtil.render(
                 ctx = btnCtx,
                 x = 10,
                 y = 24,
@@ -472,21 +487,17 @@ class JestElectricRunnerTest {
                 h = 32,
                 comp = glassBtn
             )
-        )
+        ).toBe(true)
         val btnSeamPixel = btnBuf.getPixel(59, 28)
-        assertTrue(btnSeamPixel.b > 25, "Expected StyledButton backdrop blur to blend blue across seam, got $btnSeamPixel")
-        assertTrue(btnSeamPixel.r < 225, "Expected StyledButton backdrop blur to blur red at seam, got $btnSeamPixel")
+        expect(btnSeamPixel.b).toBeGreaterThan(25)
+        expect(btnSeamPixel.r).toBeLessThan(225)
 
         val customGlassBuf = createSplitSeamBuffer()
         val customGlass = StyledContainer(classPrefix = "hud-pill").apply {
-            backgroundColor = RgbaColor(0, 0, 0, 0)
-            getStyle().setBackdropFilter(
-                com.nexustools.genericui.style.css.CssFilter.blur(
-                    com.nexustools.genericui.style.css.CssLength.px(6)
-                )
-            )
+            style.backgroundColor = RgbaColor(0, 0, 0, 0)
+            style.backdropFilter = CssFilter.blur(CssLength.px(6))
         }
-        assertEquals(6f, customGlass.resolveVisualSpec().backdropBlurPx)
+        expect(customGlass.resolveVisualSpec().backdropBlurPx).toBe(6f)
         JestElectricContainerChromeRenderUtil.renderContainerChromeBackgroundAndBorder(
             ctx = createBackdropTestContext(customGlassBuf),
             x = 10,
@@ -496,18 +507,18 @@ class JestElectricRunnerTest {
             comp = customGlass
         )
         val customSeamPixel = customGlassBuf.getPixel(59, 40)
-        assertTrue(customSeamPixel.b > 25, "Expected custom-prefixed StyledContainer backdrop blur to blend blue across seam, got $customSeamPixel")
-        assertTrue(customSeamPixel.r < 225, "Expected custom-prefixed StyledContainer backdrop blur to blur red at seam, got $customSeamPixel")
+        expect(customSeamPixel.b).toBeGreaterThan(25)
+        expect(customSeamPixel.r).toBeLessThan(225)
     }
 
-    @Test
-    fun testRegistryTargetDispatchAndFailFastWhenUnregistered() {
+    it("dispatches to registered BackendTargets and fails fast when unregistered") {
         val prevRunner = JestElectricNativeRegistry.current()
         val prevFactory = GenericUI.activeFactory
         try {
             JestElectricNativeRegistry.resetToDefault()
-            assertFailsWith<IllegalStateException> {
-                JestElectricRunner.runSuiteForTarget(
+            var missingTargetThrew = false
+            try {
+                JestElectricRunner.runSuiteForTargetAsync(
                     suiteName = "Missing Target Suite",
                     target = BackendTarget.IPadOS,
                     visualOnWindows = false
@@ -516,17 +527,20 @@ class JestElectricRunnerTest {
                         expect(true).toBe(true)
                     }
                 }
+            } catch (_: IllegalStateException) {
+                missingTargetThrew = true
             }
+            expect(missingTargetThrew).toBe(true)
 
             val ipadosStubRunner = object : DefaultJestElectricRunnerNativeImpl() {
                 override val backendName: String = "test-ipados-target"
                 override val backendTarget: BackendTarget = BackendTarget.IPadOS
             }
             JestElectricNativeRegistry.registerTarget(BackendTarget.IPadOS, ipadosStubRunner)
-            assertSame(ipadosStubRunner, JestElectricNativeRegistry.forTarget(BackendTarget.IPadOS))
-            assertTrue(JestElectricNativeRegistry.registeredTargets().contains(BackendTarget.IPadOS))
+            expect(JestElectricNativeRegistry.forTarget(BackendTarget.IPadOS)).toBe(ipadosStubRunner)
+            expect(JestElectricNativeRegistry.registeredTargets().contains(BackendTarget.IPadOS)).toBe(true)
 
-            val reports = JestElectricRunner.runSuiteAcrossTargets(
+            val reports = JestElectricRunner.runSuiteAcrossTargetsAsync(
                 suiteName = "Target Dispatch Verification",
                 targets = listOf(BackendTarget.IPadOS),
                 visualOnWindows = false
@@ -536,8 +550,8 @@ class JestElectricRunnerTest {
                     expect(JestElectricNativeRegistry.current().backendName).toBe("test-ipados-target")
                 }
             }
-            assertEquals(1, reports.size)
-            assertTrue(reports.getValue(BackendTarget.IPadOS).allPassed)
+            expect(reports.size).toBe(1)
+            expect(reports.getValue(BackendTarget.IPadOS).allPassed).toBe(true)
         } finally {
             JestElectricNativeRegistry.resetToDefault()
             JestElectricNativeRegistry.register(prevRunner)
@@ -545,9 +559,8 @@ class JestElectricRunnerTest {
         }
     }
 
-    @Test
-    fun testButtonOnlyBootstrapTypeAndGenuineNativeNonButtonControls() {
-        fun renderComponentBytes(comp: com.nexustools.genericui.core.AbstractComponent): ByteArray {
+    it("enforces Button-only BootstrapType tinting and neutral non-Button controls") {
+        fun renderComponentBytes(comp: AbstractComponent): ByteArray {
             val app = Application(
                 initialContent = VStack().apply { addChild(comp) },
                 title = "Control Tint Verify"
@@ -555,117 +568,59 @@ class JestElectricRunnerTest {
             return JestElectricComponentSnapshotRenderer.renderApplication(app, width = 200, height = 80).bytes
         }
 
-        // Buttons & Bootstrap-specific non-control components reflect BootstrapType on system JestElectric
-        val plainBtnBytes = renderComponentBytes(Button("Save", type = BootstrapType.NONE))
-        val dangerBtnBytes = renderComponentBytes(Button("Save", type = BootstrapType.DANGER))
-        assertFalse(plainBtnBytes.contentEquals(dangerBtnBytes), "Button must apply BootstrapType pixel tinting")
+        expect(renderComponentBytes(Button("Save", type = BootstrapType.NONE)))
+            .not.toEqual(renderComponentBytes(Button("Save", type = BootstrapType.DANGER)))
+        expect(renderComponentBytes(Alert("Heads up", type = BootstrapType.INFO)))
+            .not.toEqual(renderComponentBytes(Alert("Heads up", type = BootstrapType.DANGER)))
+        expect(renderComponentBytes(Badge("OK", type = BootstrapType.SUCCESS)))
+            .not.toEqual(renderComponentBytes(Badge("OK", type = BootstrapType.DANGER)))
+        expect(renderComponentBytes(Banner("Notice", type = BootstrapType.INFO)))
+            .not.toEqual(renderComponentBytes(Banner("Notice", type = BootstrapType.DANGER)))
+        expect(renderComponentBytes(Toast(title = "Saved", message = "Done", type = BootstrapType.INFO)))
+            .not.toEqual(renderComponentBytes(Toast(title = "Saved", message = "Done", type = BootstrapType.DANGER)))
+        expect(renderComponentBytes(Card(type = BootstrapType.INFO)))
+            .not.toEqual(renderComponentBytes(Card(type = BootstrapType.DANGER)))
 
-        val infoAlertBytes = renderComponentBytes(Alert("Heads up", type = BootstrapType.INFO))
-        val dangerAlertBytes = renderComponentBytes(Alert("Heads up", type = BootstrapType.DANGER))
-        assertFalse(infoAlertBytes.contentEquals(dangerAlertBytes), "Explicitly styled Alert must reflect BootstrapType")
-
-        val successBadgeBytes = renderComponentBytes(Badge("OK", type = BootstrapType.SUCCESS))
-        val dangerBadgeBytes = renderComponentBytes(Badge("OK", type = BootstrapType.DANGER))
-        assertFalse(successBadgeBytes.contentEquals(dangerBadgeBytes), "Explicitly styled Badge must reflect BootstrapType")
-
-        val infoBannerBytes = renderComponentBytes(Banner("Notice", type = BootstrapType.INFO))
-        val dangerBannerBytes = renderComponentBytes(Banner("Notice", type = BootstrapType.DANGER))
-        assertFalse(infoBannerBytes.contentEquals(dangerBannerBytes), "Banner must reflect BootstrapType")
-
-        val infoToastBytes = renderComponentBytes(Toast(title = "Saved", message = "Done", type = BootstrapType.INFO))
-        val dangerToastBytes = renderComponentBytes(Toast(title = "Saved", message = "Done", type = BootstrapType.DANGER))
-        assertFalse(infoToastBytes.contentEquals(dangerToastBytes), "Toast must reflect BootstrapType")
-
-        val infoCardBytes = renderComponentBytes(Card(type = BootstrapType.INFO))
-        val dangerCardBytes = renderComponentBytes(Card(type = BootstrapType.DANGER))
-        assertFalse(infoCardBytes.contentEquals(dangerCardBytes), "Card must reflect BootstrapType")
-
-        // All non-Button controls (including DropdownButton, SplitDropdownButton, Spinner, StyledSlider)
-        // and non-Bootstrap surfaces ignore BootstrapType in system JestElectric renderer
-        assertContentEquals(
-            renderComponentBytes(DropdownButton("Menu").apply { type = BootstrapType.NONE }),
-            renderComponentBytes(DropdownButton("Menu").apply { type = BootstrapType.DANGER }),
-            "DropdownButton must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(SplitDropdownButton("Split").apply { type = BootstrapType.NONE }),
-            renderComponentBytes(SplitDropdownButton("Split").apply { type = BootstrapType.DANGER }),
-            "SplitDropdownButton must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(ProgressBar(progress = 0.6f).apply { type = BootstrapType.PRIMARY }),
-            renderComponentBytes(ProgressBar(progress = 0.6f).apply { type = BootstrapType.DANGER }),
-            "ProgressBar must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(Spinner(label = "Loading").apply { type = BootstrapType.PRIMARY }),
-            renderComponentBytes(Spinner(label = "Loading").apply { type = BootstrapType.DANGER }),
-            "Spinner must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(CheckBox("Accept", checked = true).apply { type = BootstrapType.PRIMARY }),
-            renderComponentBytes(CheckBox("Accept", checked = true).apply { type = BootstrapType.DANGER }),
-            "CheckBox must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(Switch("Dark Mode", checked = true).apply { type = BootstrapType.PRIMARY }),
-            renderComponentBytes(Switch("Dark Mode", checked = true).apply { type = BootstrapType.DANGER }),
-            "Switch must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(RangeSlider(20.0, 80.0).apply { type = BootstrapType.PRIMARY }),
-            renderComponentBytes(RangeSlider(20.0, 80.0).apply { type = BootstrapType.DANGER }),
-            "RangeSlider must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(StyledSlider(0.0, 100.0, 45.0).apply { type = BootstrapType.PRIMARY }),
-            renderComponentBytes(StyledSlider(0.0, 100.0, 45.0).apply { type = BootstrapType.DANGER }),
-            "StyledSlider must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(object : Composite() {}.apply { type = BootstrapType.NONE }),
-            renderComponentBytes(object : Composite() {}.apply { type = BootstrapType.DANGER }),
-            "Composite must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(StyledComponent().apply { type = BootstrapType.NONE; backgroundType = BootstrapType.NONE }),
-            renderComponentBytes(StyledComponent().apply { type = BootstrapType.DANGER; backgroundType = BootstrapType.DANGER }),
-            "StyledComponent must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(StyledContainer().apply { backgroundType = BootstrapType.NONE; borderType = BootstrapType.NONE }),
-            renderComponentBytes(StyledContainer().apply { backgroundType = BootstrapType.DANGER; borderType = BootstrapType.DANGER }),
-            "StyledContainer must ignore BootstrapType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(TextField().apply { value = "Hello"; type = BootstrapType.NONE }),
-            renderComponentBytes(TextField().apply { value = "Hello"; type = BootstrapType.DANGER; borderType = BootstrapType.DANGER }),
-            "TextField must ignore BootstrapType and borderType in system JestElectric renderer"
-        )
-        assertContentEquals(
-            renderComponentBytes(Container().apply { backgroundType = BootstrapType.NONE; borderType = BootstrapType.NONE }),
-            renderComponentBytes(Container().apply { backgroundType = BootstrapType.DANGER; borderType = BootstrapType.DANGER }),
-            "Standard Container must ignore BootstrapType backgroundType/borderType"
-        )
+        expect(renderComponentBytes(DropdownButton("Menu").apply { bootstrap.type = BootstrapType.NONE }))
+            .toEqual(renderComponentBytes(DropdownButton("Menu").apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(SplitDropdownButton("Split").apply { bootstrap.type = BootstrapType.NONE }))
+            .toEqual(renderComponentBytes(SplitDropdownButton("Split").apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(ProgressBar(progress = 0.6f).apply { bootstrap.type = BootstrapType.PRIMARY }))
+            .toEqual(renderComponentBytes(ProgressBar(progress = 0.6f).apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(Spinner(label = "Loading").apply { bootstrap.type = BootstrapType.PRIMARY }))
+            .toEqual(renderComponentBytes(Spinner(label = "Loading").apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(CheckBox("Accept", checked = true).apply { bootstrap.type = BootstrapType.PRIMARY }))
+            .toEqual(renderComponentBytes(CheckBox("Accept", checked = true).apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(Switch("Dark Mode", checked = true).apply { bootstrap.type = BootstrapType.PRIMARY }))
+            .toEqual(renderComponentBytes(Switch("Dark Mode", checked = true).apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(RangeSlider(20.0, 80.0).apply { bootstrap.type = BootstrapType.PRIMARY }))
+            .toEqual(renderComponentBytes(RangeSlider(20.0, 80.0).apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(StyledSlider(0.0, 100.0, 45.0).apply { bootstrap.type = BootstrapType.PRIMARY }))
+            .toEqual(renderComponentBytes(StyledSlider(0.0, 100.0, 45.0).apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(object : Composite() {}.apply { bootstrap.type = BootstrapType.NONE }))
+            .toEqual(renderComponentBytes(object : Composite() {}.apply { bootstrap.type = BootstrapType.DANGER }))
+        expect(renderComponentBytes(StyledComponent().apply { bootstrap.type = BootstrapType.NONE; bootstrap.backgroundType = BootstrapType.NONE }))
+            .toEqual(renderComponentBytes(StyledComponent().apply { bootstrap.type = BootstrapType.DANGER; bootstrap.backgroundType = BootstrapType.DANGER }))
+        expect(renderComponentBytes(StyledContainer().apply { bootstrap.backgroundType = BootstrapType.NONE; bootstrap.borderType = BootstrapType.NONE }))
+            .toEqual(renderComponentBytes(StyledContainer().apply { bootstrap.backgroundType = BootstrapType.DANGER; bootstrap.borderType = BootstrapType.DANGER }))
+        expect(renderComponentBytes(TextField().apply { value = "Hello"; bootstrap.type = BootstrapType.NONE }))
+            .toEqual(renderComponentBytes(TextField().apply { value = "Hello"; bootstrap.type = BootstrapType.DANGER; bootstrap.borderType = BootstrapType.DANGER }))
+        expect(renderComponentBytes(Container().apply { bootstrap.backgroundType = BootstrapType.NONE; bootstrap.borderType = BootstrapType.NONE }))
+            .toEqual(renderComponentBytes(Container().apply { bootstrap.backgroundType = BootstrapType.DANGER; bootstrap.borderType = BootstrapType.DANGER }))
 
         val tcPrimary = TabContainer().apply {
-            addTab(Tab(title = "First").apply { type = BootstrapType.PRIMARY }, Text("Tab 1"))
-            addTab(Tab(title = "Second").apply { type = BootstrapType.SUCCESS }, Text("Tab 2"))
+            addTab(Tab(title = "First").apply { bootstrap.type = BootstrapType.PRIMARY }, Text("Tab 1"))
+            addTab(Tab(title = "Second").apply { bootstrap.type = BootstrapType.SUCCESS }, Text("Tab 2"))
         }
         val tcDanger = TabContainer().apply {
-            type = BootstrapType.DANGER
-            addTab(Tab(title = "First").apply { type = BootstrapType.DANGER }, Text("Tab 1"))
-            addTab(Tab(title = "Second").apply { type = BootstrapType.WARNING }, Text("Tab 2"))
+            bootstrap.type = BootstrapType.DANGER
+            addTab(Tab(title = "First").apply { bootstrap.type = BootstrapType.DANGER }, Text("Tab 1"))
+            addTab(Tab(title = "Second").apply { bootstrap.type = BootstrapType.WARNING }, Text("Tab 2"))
         }
-        assertContentEquals(
-            renderComponentBytes(tcPrimary),
-            renderComponentBytes(tcDanger),
-            "TabContainer must render natively and ignore BootstrapType"
-        )
+        expect(renderComponentBytes(tcPrimary)).toEqual(renderComponentBytes(tcDanger))
     }
 
-    @Test
-    fun testPlatformDefaultRunnerSelectsNativeBackendAndCapturesPng() {
+    it("platform default runner selects native backend and captures PNG screenshots") {
         val prevRunner = JestElectricNativeRegistry.current()
         val prevFactory = GenericUI.activeFactory
         try {
@@ -673,22 +628,14 @@ class JestElectricRunnerTest {
             val defaultRunner = JestElectricNativeRegistry.current()
             val platformRunner = createPlatformDefaultJestElectricRunner()
 
-            assertNotEquals(
-                DefaultJestElectricRunnerNativeImpl::class,
-                defaultRunner::class,
-                "PlatformDefaultJestElectricRunner must return a genuine platform native runner"
-            )
-            assertNotEquals(
-                DefaultJestElectricRunnerNativeImpl::class,
-                platformRunner::class,
-                "createPlatformDefaultJestElectricRunner must not return bare DefaultJestElectricRunnerNativeImpl"
-            )
+            expect(defaultRunner::class).not.toBe(DefaultJestElectricRunnerNativeImpl::class)
+            expect(platformRunner::class).not.toBe(DefaultJestElectricRunnerNativeImpl::class)
             val target = defaultRunner.backendTarget
-            assertTrue(target != null, "Platform default runner must declare a non-null BackendTarget")
-            assertEquals(target, platformRunner.backendTarget)
-            assertEquals(target, GenericUI.activeFactory?.backendTarget)
+            expect(target).toBeNotNull(); if (target == null) throw AssertionError("Expected target to be non-null")
+            expect(platformRunner.backendTarget).toBe(target)
+            expect(GenericUI.activeFactory?.backendTarget).toBe(target)
 
-            val report = JestElectricRunner.describe(
+            val report = JestElectricRunner.runSuiteAsync(
                 suiteName = "Platform Default Native Screenshot Verification",
                 visualOnWindows = false,
                 runnerImpl = defaultRunner
@@ -699,7 +646,6 @@ class JestElectricRunnerTest {
                     }
                     val buffer = appCtrl.captureScreenshot(width = 320, height = 200)
                     val png = appCtrl.captureScreenshotPng(width = 320, height = 200)
-                    // Plain non-Robolectric androidHostTest runs without an Android Context; platform tests assert strictly.
                     if (buffer != null || png != null) {
                         ScreenshotVerificationHelper.assertValidNativePngScreenshot(
                             buffer = buffer,
@@ -711,7 +657,7 @@ class JestElectricRunnerTest {
                     }
                 }
             }
-            assertTrue(report.allPassed)
+            expect(report.allPassed).toBe(true)
         } finally {
             JestElectricNativeRegistry.resetToDefault()
             JestElectricNativeRegistry.register(prevRunner)
@@ -719,20 +665,25 @@ class JestElectricRunnerTest {
         }
     }
 
-    @Test
-    fun testPumpUiEventsAndAdvanceTimersByTimeDriveAnimatorAndTimersDeterministically() {
+    it("syncs FakeTimersController, pumpUiEvents, Animator, and timers deterministically") {
         Animator.cancelAllAnimations()
         val prevFactory = GenericUI.activeFactory
         try {
-            val report = JestElectricRunner.describe(
+            val report = JestElectricRunner.runSuiteAsync(
                 suiteName = "Animator Virtual Clock Sync",
                 visualOnWindows = false,
                 runnerImpl = DefaultJestElectricRunnerNativeImpl()
             ) {
-                it("advances Animator.animateFloat and AbstractComponent.animate via advanceTimersByTime") {
+                it("advances FakeTimersController, Animator.animateFloat, and AbstractComponent.animate via advanceTimersByTime") {
                     var animatedComponentValue = 0f
                     var completed = false
                     var floatValue = 0f
+                    var timerFired = false
+
+                    useFakeTimers(nowMs = 1_000L)
+                    fakeTimers.setTimeout(150L) {
+                        timerFired = true
+                    }
 
                     val box = Container("anim-box")
                     val appCtrl = launchApp(visualOnWindows = false) {
@@ -755,70 +706,76 @@ class JestElectricRunnerTest {
                         onComplete = { cancelled -> if (!cancelled) completed = true }
                     )
 
-                    assertTrue(animHandle.isRunning)
-                    assertTrue(compHandle.isRunning)
+                    expect(animHandle.isRunning).toBe(true)
+                    expect(compHandle.isRunning).toBe(true)
 
                     advanceTimersByTime(96L)
-                    assertTrue(floatValue in 40f..60f, "Expected ~48f at 96ms, got $floatValue")
-                    assertTrue(animatedComponentValue in 0.40f..0.60f, "Expected ~0.48 at 96ms, got $animatedComponentValue")
-                    assertFalse(completed)
+                    expect(floatValue in 40f..60f).toBe(true)
+                    expect(animatedComponentValue in 0.40f..0.60f).toBe(true)
+                    expect(completed).toBe(false)
+                    expect(timerFired).toBe(false)
 
                     advanceTimersByTime(120L)
-                    assertEquals(100f, floatValue, 0.001f)
-                    assertEquals(1.0f, animatedComponentValue, 0.001f)
-                    assertTrue(completed)
-                    assertFalse(animHandle.isRunning)
-                    assertFalse(compHandle.isRunning)
+                    expect(floatValue).toBeCloseTo(100f, 3)
+                    expect(animatedComponentValue).toBeCloseTo(1.0f, 3)
+                    expect(completed).toBe(true)
+                    expect(timerFired).toBe(true)
+                    expect(animHandle.isRunning).toBe(false)
+                    expect(compHandle.isRunning).toBe(false)
+                    useRealTimers()
                     appCtrl.destroy()
                 }
             }
-            assertTrue(report.allPassed)
+            expect(report.allPassed).toBe(true)
         } finally {
             Animator.cancelAllAnimations()
             GenericUI.activeFactory = prevFactory
         }
     }
 
-    @Test
-    fun testStyledComponentInteractiveStatesProximalRelativeAbsoluteSignedTransformZIndexAndPointerEventsPassThrough() {
+    it("handles StyledComponent interactive states, proximal relative/absolute transform, z-index, and pointer-events pass-through") {
+        val interactiveComputedStyle = ComputedStyle(
+            hoverStyle = ComputedStyle(backgroundColor = RgbaColor(40, 120, 200, 255)),
+            activeStyle = ComputedStyle(backgroundColor = RgbaColor(200, 30, 50, 255)),
+            disabledStyle = ComputedStyle(
+                backgroundColor = RgbaColor(100, 100, 100, 255),
+                opacity = 0.4f
+            )
+        )
         val sc = StyledComponent().apply {
-            widthPx = 100
-            heightPx = 40
-            backgroundColor = RgbaColor(20, 40, 60, 255)
-            hoverBackgroundColor = RgbaColor(40, 120, 200, 255)
-            activeBackgroundColor = RgbaColor(200, 30, 50, 255)
-            focusRingColor = RgbaColor(250, 204, 21, 255)
-            focusRingWidthPx = 2f
-            disabledBackgroundColor = RgbaColor(100, 100, 100, 255)
-            disabledOpacity = 0.4f
+            style.width = CssLength.px(100)
+            style.height = CssLength.px(40)
+            style.backgroundColor = RgbaColor(20, 40, 60, 255)
+            style.focusRingColor = RgbaColor(250, 204, 21, 255)
+            style.focusRingWidth = CssLength.px(2f)
+            applyComputedStyle(interactiveComputedStyle)
         }
         fun renderSingle(node: StyledComponent): ByteArray {
             val app = Application(initialContent = VStack().apply { addChild(node) }, title = "SC States")
+            node.applyComputedStyle(interactiveComputedStyle)
             return JestElectricComponentSnapshotRenderer.renderApplication(app, width = 320, height = 240).bytes
         }
 
         val baseBytes = renderSingle(sc)
         sc.isHovered = true
         val hoverBytes = renderSingle(sc)
-        assertFalse(baseBytes.contentEquals(hoverBytes), "StyledComponent hover state must change pixels")
+        expect(baseBytes).not.toEqual(hoverBytes)
 
         sc.isActivePressed = true
         val activeBytes = renderSingle(sc)
-        assertFalse(hoverBytes.contentEquals(activeBytes), "StyledComponent active state must change pixels")
+        expect(hoverBytes).not.toEqual(activeBytes)
 
         sc.isActivePressed = false
         sc.isHovered = false
         sc.isFocused = true
         val focusBytes = renderSingle(sc)
-        assertFalse(baseBytes.contentEquals(focusBytes), "StyledComponent focus ring must change pixels")
+        expect(baseBytes).not.toEqual(focusBytes)
 
         sc.isFocused = false
         sc.isEnabled = false
         val disabledBytes = renderSingle(sc)
-        assertFalse(baseBytes.contentEquals(disabledBytes), "StyledComponent disabled state/opacity must change pixels")
+        expect(baseBytes).not.toEqual(disabledBytes)
 
-        // Proximal position: relative ancestor through static middle wrapper, signed CssTransform2D,
-        // z-index stacking, and pointer-events: none hit-test pass-through
         var bottomClicked = 0
         var overlayClicked = 0
         val underlyingBtn = StyledButton("Under").apply {
@@ -828,7 +785,7 @@ class JestElectricRunnerTest {
             style.width = CssLength.px(120f)
             style.height = CssLength.px(40f)
             style.zIndex = 5
-            backgroundColor = RgbaColor(10, 140, 70, 255)
+            style.backgroundColor = RgbaColor(10, 140, 70, 255)
             onClick = { bottomClicked++ }
         }
         val passThroughOverlay = StyledComponent().apply {
@@ -838,8 +795,8 @@ class JestElectricRunnerTest {
             style.width = CssLength.px(120f)
             style.height = CssLength.px(40f)
             style.zIndex = 25
-            bootstrap.setPointerEvents(BootstrapPointerEvents.NONE)
-            backgroundColor = RgbaColor(220, 50, 50, 180)
+            bootstrap.pointerEvents = BootstrapPointerEvents.NONE
+            style.backgroundColor = RgbaColor(220, 50, 50, 180)
             onClick = { overlayClicked++ }
         }
         val shiftedBadge = StyledComponent().apply {
@@ -849,12 +806,15 @@ class JestElectricRunnerTest {
             style.width = CssLength.px(100f)
             style.height = CssLength.px(30f)
             style.zIndex = 30
-            style.transform = CssTransform2D(
-                translateX = -50f,
-                translateXIsPercent = true,
-                translateY = -10f
+            style.transform = CssTransform(
+                listOf(
+                    CssTransformOp.Translate(
+                        x = CssLength.percent(-50f),
+                        y = CssLength.px(-10f)
+                    )
+                )
             )
-            backgroundColor = RgbaColor(50, 90, 220, 255)
+            style.backgroundColor = RgbaColor(50, 90, 220, 255)
         }
         val staticMid = Container().apply {
             addChild(passThroughOverlay)
@@ -863,8 +823,8 @@ class JestElectricRunnerTest {
         }
         val relAncestor = StyledContainer().apply {
             style.position = CssPosition.RELATIVE
-            widthPx = 300
-            heightPx = 200
+            style.width = CssLength.px(300)
+            style.height = CssLength.px(200)
             addChild(staticMid)
         }
         val sceneApp = Application(initialContent = VStack().apply { addChild(relAncestor) }, title = "Layout Scene")
@@ -875,35 +835,33 @@ class JestElectricRunnerTest {
         val underNode = scene.nodes.first { it.component === underlyingBtn }
         val overlayNode = scene.nodes.first { it.component === passThroughOverlay }
 
-        assertEquals(relNode.x + 100, badgeNode.x, "left: 50% + translateX(-50%) on 100px width inside 300px rel ancestor")
-        assertEquals(relNode.y + 30, badgeNode.y, "top: 40px + translateY(-10px) inside rel ancestor")
-        assertEquals(relNode.x + 30, underNode.x)
-        assertEquals(relNode.y + 20, underNode.y)
-        assertTrue(overlayNode.paintOrder > underNode.paintOrder, "Higher zIndex overlay must paint after lower zIndex button")
+        expect(badgeNode.x).toBe(relNode.x + 100)
+        expect(badgeNode.y).toBe(relNode.y + 30)
+        expect(underNode.x).toBe(relNode.x + 30)
+        expect(underNode.y).toBe(relNode.y + 20)
+        expect(overlayNode.paintOrder).toBeGreaterThan(underNode.paintOrder)
 
         val runner = DefaultJestElectricRunnerNativeImpl()
-        assertFalse(runner.performNativeClick(passThroughOverlay), "pointer-events: none component must refuse direct click")
-        assertEquals(0, overlayClicked)
+        expect(runner.performNativeClick(passThroughOverlay)).toBe(false)
+        expect(overlayClicked).toBe(0)
 
         val hit = runner.performNativeClickAt(sceneApp, underNode.x + 20, underNode.y + 15, width = 500, height = 400)
-        assertSame(underlyingBtn, hit, "Click inside higher-zIndex pointer-events: none overlay must pass through to underlying button")
-        assertEquals(1, bottomClicked)
-        assertEquals(0, overlayClicked)
+        expect(hit).toBe(underlyingBtn)
+        expect(bottomClicked).toBe(1)
+        expect(overlayClicked).toBe(0)
 
-        // Window-level position: absolute (root without any positioned ancestor)
         val winAbs = StyledComponent().apply {
             style.position = CssPosition.ABSOLUTE
             style.top = CssLength.px(12f)
             style.left = CssLength.percent(50f)
             style.width = CssLength.px(80f)
             style.height = CssLength.px(24f)
-            style.transform = CssTransform2D(translateX = -50f, translateXIsPercent = true)
-            backgroundColor = RgbaColor(200, 150, 20, 255)
+            style.transform = CssTransform.translate(CssLength.percent(-50f))
+            style.backgroundColor = RgbaColor(200, 150, 20, 255)
         }
         val winApp = Application(initialContent = Container().apply { addChild(winAbs) }, title = "Window Absolute")
         val winScene = JestElectricComponentSnapshotRenderer.renderApplicationScene(winApp, width = 400, height = 300)
         val winNode = winScene.nodes.first { it.component === winAbs }
-        // bodyRect has x = 8, w = 400 - 16 = 384 -> left 50% (192) + 8 - translateX 40 = 160
-        assertEquals(160, winNode.x)
+        expect(winNode.x).toBe(160)
     }
 }

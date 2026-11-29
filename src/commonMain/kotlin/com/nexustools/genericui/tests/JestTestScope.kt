@@ -5,24 +5,67 @@ import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.event.PopupMouseCaptureManager
+import com.nexustools.knode.jest.dsl.JestTestContext
+import com.nexustools.knode.jest.expect.ExpectFactory
+import com.nexustools.knode.jest.mock.FakeTimersController
+import com.nexustools.knode.jest.mock.JestController
+import com.nexustools.knode.runtime.KNodePlatformLock
 
 /**
- * Receiver scope for individual `test(...)` / `it(...)` blocks inside a `JestElectricRunner` suite.
+ * Receiver scope for individual `test(...)` / `it(...)` blocks (and `beforeEach` / `afterEach`
+ * hooks) inside a `JestElectricRunner` suite.
  *
- * Combines Jest-style `expect(...)` / `expectComponent(...)` matchers with Robolectric-style
- * `launchApp(...)`, `launchFragment(...)`, `pumpMainLooper(...)`, and `advanceTimersByTime(...)`.
+ * Bridges `knode:jest` ([JestTestContext], [JestController], [FakeTimersController], [ExpectFactory])
+ * with Robolectric-style GenericUI lifecycle controllers (`launchApp`, `launchFragment`,
+ * `pumpMainLooper`, `advanceTimersByTime`) and screenshot helpers.
  */
 class JestTestScope(
     internal val runnerImpl: JestElectricRunnerNativeImpl,
-    val visualOnWindows: Boolean = true
+    val visualOnWindows: Boolean = true,
+    val testContext: JestTestContext? = activeContextOrNull(),
+    private val expectFactory: ExpectFactory = testContext?.expect ?: fallbackExpectFactory,
+    val jest: JestController = testContext?.jest ?: fallbackJestController
 ) {
     private val activeAppControllers = mutableListOf<RoboAppController<*>>()
     private val activeFragmentControllers = mutableListOf<RoboFragmentController<*>>()
 
+    val fakeTimers: FakeTimersController
+        get() = jest.fakeTimers
+
+    val testName: String
+        get() = testContext?.testName ?: ""
+
+    val fullName: String
+        get() = testContext?.fullName ?: ""
+
+    val expectMatchers: ExpectFactory
+        get() = expectFactory
+
     /**
-     * Creates a Jest-style value expectation (`expect(value).toBe(...)`).
+     * Creates a Jest-style value expectation backed by `knode:jest` (`expect(value).toBe(...)`,
+     * `.not`, `.resolves`, `.rejects`, mocks, snapshots, asymmetric matchers).
      */
-    fun <T> expect(actual: T): JestExpectation<T> = JestExpectation(actual)
+    fun <T> expect(actual: T): JestExpectation<T> = JestExpectation(actual, expectFactory)
+
+    /**
+     * Creates a Jest-style expectation for a throwing thunk (`expect { ... }.toThrow(...)`).
+     */
+    fun expect(block: () -> Any?): JestExpectation<() -> Any?> =
+        JestExpectation.fromThunk(block, expectFactory)
+
+    /**
+     * Creates an asynchronous Jest expectation (`expectAsync { ... }.resolves` / `.rejects`).
+     */
+    fun <T> expectAsync(block: suspend () -> T): JestExpectation<Any?> =
+        JestExpectation.suspending(block, expectFactory)
+
+    fun expectAssertions(count: Int) {
+        expectFactory.assertions(count)
+    }
+
+    fun expectHasAssertions() {
+        expectFactory.hasAssertions()
+    }
 
     /**
      * Creates a component expectation (`expectComponent(button).toBeVisible()`).
@@ -64,6 +107,14 @@ class JestTestScope(
         return controller
     }
 
+    fun useFakeTimers(nowMs: Long? = null) {
+        jest.useFakeTimers(nowMs)
+    }
+
+    fun useRealTimers() {
+        jest.useRealTimers()
+    }
+
     /**
      * Pumps pending UI events and advances transitions by [durationMs].
      */
@@ -72,10 +123,13 @@ class JestTestScope(
     }
 
     /**
-     * Advances fragment timers (`setTimeout` / `setInterval`), `UiTimerScheduler`, [Animator],
-     * and CSS transitions by [deltaMs].
+     * Advances `knode:jest` [FakeTimersController] (when enabled), fragment timers
+     * (`setTimeout` / `setInterval`), `Animator`, and UI event pumps synchronously by [deltaMs].
      */
     fun advanceTimersByTime(deltaMs: Long) {
+        if (jest.fakeTimers.isFakeTimersEnabled) {
+            jest.advanceTimersByTime(deltaMs)
+        }
         for (fragController in activeFragmentControllers) {
             fragController.fragment.flushTimeouts(deltaMs.toInt())
         }
@@ -83,7 +137,64 @@ class JestTestScope(
     }
 
     /**
-     * Captures a rendered screenshot of [app] (or the most recently launched application) into an [com.nexustools.genericui.image.ImageBuffer].
+     * Asynchronously advances `knode:jest` [FakeTimersController] (draining coroutines/microtasks
+     * between timer ticks) alongside fragment timers and GenericUI UI event pumps by [deltaMs].
+     */
+    suspend fun advanceTimersByTimeAsync(deltaMs: Long) {
+        if (jest.fakeTimers.isFakeTimersEnabled) {
+            jest.advanceTimersByTimeAsync(deltaMs)
+        }
+        for (fragController in activeFragmentControllers) {
+            fragController.fragment.flushTimeouts(deltaMs.toInt())
+        }
+        runnerImpl.pumpUiEvents(deltaMs)
+    }
+
+    fun runAllTimers() {
+        if (jest.fakeTimers.isFakeTimersEnabled) {
+            jest.runAllTimers()
+        }
+        runnerImpl.pumpUiEvents(16L)
+    }
+
+    suspend fun runAllTimersAsync() {
+        if (jest.fakeTimers.isFakeTimersEnabled) {
+            jest.runAllTimersAsync()
+        }
+        runnerImpl.pumpUiEvents(16L)
+    }
+
+    fun runOnlyPendingTimers() {
+        if (jest.fakeTimers.isFakeTimersEnabled) {
+            jest.runOnlyPendingTimers()
+        }
+        runnerImpl.pumpUiEvents(16L)
+    }
+
+    suspend fun runOnlyPendingTimersAsync() {
+        if (jest.fakeTimers.isFakeTimersEnabled) {
+            jest.runOnlyPendingTimersAsync()
+        }
+        runnerImpl.pumpUiEvents(16L)
+    }
+
+    fun advanceTimersToNextTimer(steps: Int = 1) {
+        if (jest.fakeTimers.isFakeTimersEnabled) {
+            jest.advanceTimersToNextTimer(steps)
+        }
+        runnerImpl.pumpUiEvents(16L)
+    }
+
+    suspend fun advanceTimersToNextTimerAsync(steps: Int = 1) {
+        if (jest.fakeTimers.isFakeTimersEnabled) {
+            jest.advanceTimersToNextTimerAsync(steps)
+        }
+        runnerImpl.pumpUiEvents(16L)
+    }
+
+    /**
+     * Captures a rendered screenshot of [app] (or the most recently launched application) into an
+     * [com.nexustools.genericui.image.ImageBuffer].
      */
     fun captureScreenshot(
         app: Application? = activeAppControllers.lastOrNull()?.app,
@@ -116,7 +227,8 @@ class JestTestScope(
 
     /**
      * Captures a rendered screenshot of [app] (or the most recently launched application) and saves it as a
-     * PNG (when `.png`) or Baseline DCT + Huffman JPEG file at [fileNameOrPath] (or `<repoRoot>/examples/screenshots/<fileNameOrPath>`).
+     * PNG (when `.png`) or Baseline DCT + Huffman JPEG file at [fileNameOrPath]
+     * (or `<repoRoot>/examples/screenshots/<fileNameOrPath>`).
      */
     fun takeScreenshot(
         fileNameOrPath: String,
@@ -130,16 +242,130 @@ class JestTestScope(
         runnerImpl.saveScreenshotJpeg(fileNameOrPath, app, quality, width, height)
     }
 
+    internal fun adoptControllersFrom(other: JestTestScope) {
+        if (other === this) return
+        activeFragmentControllers.addAll(other.activeFragmentControllers)
+        other.activeFragmentControllers.clear()
+        activeAppControllers.addAll(other.activeAppControllers)
+        other.activeAppControllers.clear()
+    }
+
     internal fun cleanupTestResources() {
         for (fragController in activeFragmentControllers.asReversed()) {
-            runCatching { fragController.destroy() }
+            try {
+                fragController.destroy()
+            } catch (_: Throwable) {
+            }
         }
         activeFragmentControllers.clear()
         for (appController in activeAppControllers.asReversed()) {
-            runCatching { appController.destroy() }
+            try {
+                appController.destroy()
+            } catch (_: Throwable) {
+            }
         }
         activeAppControllers.clear()
         PopupMouseCaptureManager.clear()
         InputFocusManager.reset()
+        testContext?.let { removeBoundScope(it) }
+    }
+
+    companion object {
+        private val fallbackJestController = JestController()
+        private val fallbackExpectFactory = ExpectFactory(jestController = fallbackJestController)
+        private val scopeLock = KNodePlatformLock()
+        private val activeScopesByContext = LinkedHashMap<JestTestContext, JestTestScope>()
+        private var currentActiveContext: JestTestContext? = null
+        private var pendingHookScope: JestTestScope? = null
+
+        internal fun activeContextOrNull(): JestTestContext? =
+            scopeLock.withLock { currentActiveContext }
+
+        internal fun beginContext(
+            context: JestTestContext,
+            runnerImpl: JestElectricRunnerNativeImpl,
+            visualOnWindows: Boolean,
+            expectFactoryOverride: ExpectFactory? = null
+        ): JestTestScope = scopeLock.withLock {
+            currentActiveContext = context
+            activeScopesByContext.getOrPut(context) {
+                val pending = pendingHookScope
+                pendingHookScope = null
+                val factory = expectFactoryOverride ?: context.expect
+                JestTestScope(
+                    runnerImpl = runnerImpl,
+                    visualOnWindows = visualOnWindows,
+                    testContext = context,
+                    expectFactory = factory,
+                    jest = context.jest
+                ).also { scope ->
+                    if (pending != null) {
+                        scope.adoptControllersFrom(pending)
+                    }
+                }
+            }
+        }
+
+        internal fun resolveOrCreateScope(
+            runnerImpl: JestElectricRunnerNativeImpl,
+            visualOnWindows: Boolean,
+            expectFactoryOverride: ExpectFactory? = null,
+            testContext: JestTestContext? = null
+        ): JestTestScope = scopeLock.withLock {
+            val ctx = testContext ?: currentActiveContext
+            if (ctx == null) {
+                pendingHookScope ?: JestTestScope(
+                    runnerImpl = runnerImpl,
+                    visualOnWindows = visualOnWindows,
+                    testContext = null,
+                    expectFactory = expectFactoryOverride ?: fallbackExpectFactory,
+                    jest = fallbackJestController
+                ).also { pendingHookScope = it }
+            } else {
+                currentActiveContext = ctx
+                activeScopesByContext.getOrPut(ctx) {
+                    val pending = pendingHookScope
+                    pendingHookScope = null
+                    val factory = expectFactoryOverride ?: ctx.expect
+                    JestTestScope(
+                        runnerImpl = runnerImpl,
+                        visualOnWindows = visualOnWindows,
+                        testContext = ctx,
+                        expectFactory = factory,
+                        jest = ctx.jest
+                    ).also { scope ->
+                        if (pending != null) {
+                            scope.adoptControllersFrom(pending)
+                        }
+                    }
+                }
+            }
+        }
+
+        internal fun cleanupActiveContextScope(context: JestTestContext? = null) {
+            val (removedByCtx, removedPending) = scopeLock.withLock {
+                val targetCtx = context ?: currentActiveContext
+                val removed = if (targetCtx != null) activeScopesByContext.remove(targetCtx) else null
+                if (targetCtx != null && currentActiveContext === targetCtx) {
+                    currentActiveContext = null
+                }
+                val pending = pendingHookScope
+                pendingHookScope = null
+                removed to pending
+            }
+            removedByCtx?.cleanupTestResources()
+            if (removedPending != null && removedPending !== removedByCtx) {
+                removedPending.cleanupTestResources()
+            }
+        }
+
+        internal fun removeBoundScope(ctx: JestTestContext) {
+            scopeLock.withLock {
+                activeScopesByContext.remove(ctx)
+                if (currentActiveContext === ctx) {
+                    currentActiveContext = null
+                }
+            }
+        }
     }
 }

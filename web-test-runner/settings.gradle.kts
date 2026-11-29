@@ -1,4 +1,6 @@
 pluginManagement {
+    includeBuild("../../lib/knode/jest/gradle-plugin")
+    includeBuild("../../lib/knode")
     includeBuild("../..")
     repositories {
         mavenLocal()
@@ -22,6 +24,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "genericui-web-test-runner"
 
+includeBuild("../../lib/knode")
 includeBuild("../..")
 if (java.io.File(settingsDir, "../../lib/NJS").isDirectory) {
     includeBuild("../../lib/NJS")

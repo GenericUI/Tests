@@ -89,8 +89,9 @@ object JestElectricSliderProgressRenderUtil {
         val pct = comp.normalizedFraction.toFloat().coerceIn(0f, 1f)
         val fillW = (trackW * pct).roundToInt()
         val allowBs = ctx.allowsBootstrapTypeOnComponent(comp)
-        val fillColor = if (allowBs && comp.type != BootstrapType.NONE) {
-            ctx.resolveBootstrapColor(comp.type)
+        val bsType = comp.bootstrap.type ?: BootstrapType.NONE
+        val fillColor = if (allowBs && bsType != BootstrapType.NONE) {
+            ctx.resolveBootstrapColor(bsType)
         } else {
             ctx.accent
         }

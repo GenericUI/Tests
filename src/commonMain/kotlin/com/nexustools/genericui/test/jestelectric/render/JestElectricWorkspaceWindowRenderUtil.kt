@@ -194,7 +194,7 @@ object JestElectricWorkspaceWindowRenderUtil {
         h: Int,
         toast: Toast
     ) {
-        val accent = ctx.resolveBootstrapColor(toast.type)
+        val accent = ctx.resolveBootstrapColor(toast.bootstrap.type)
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, ctx.bgElevated)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, accent, 1)
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, 4, h, accent)

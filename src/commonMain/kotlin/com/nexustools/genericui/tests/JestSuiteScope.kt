@@ -1,139 +1,250 @@
 package com.nexustools.genericui.tests
 
-import kotlin.time.TimeSource
+import com.nexustools.knode.jest.dsl.JestLifecycleHook
+import com.nexustools.knode.jest.dsl.JestLifecyclePhase
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.JestTestCase
+import com.nexustools.knode.jest.dsl.JestTestModifier
 
 /**
- * Receiver scope for `describe(...)` suite blocks in `JestElectricRunner`.
- *
- * Supports nested `describe(...)` blocks, lifecycle hooks (`beforeAll`, `afterAll`,
- * `beforeEach`, `afterEach`), and test cases (`test(...)` / `it(...)`).
+ * Receiver scope for `describe(...)` suites executed by [JestElectricRunner], directly building
+ * a `knode:jest` [JestSuiteNode] hierarchy with full support for `suspend` tests/hooks, `.only`,
+ * `.skip`, `.todo`, `.failing`, `.concurrent`, and nested `describe` blocks.
  */
 class JestSuiteScope(
     val suitePath: String,
-    private val runnerImpl: JestElectricRunnerNativeImpl,
-    private val visualOnWindows: Boolean = true,
-    private val inheritedBeforeEach: List<JestTestScope.() -> Unit> = emptyList(),
-    private val inheritedAfterEach: List<JestTestScope.() -> Unit> = emptyList(),
-    val perTestTimeoutMs: Long = 15_000L
+    internal val runnerImpl: JestElectricRunnerNativeImpl,
+    val visualOnWindows: Boolean = true,
+    val perTestTimeoutMs: Long = 15_000L,
+    internal val suiteNode: JestSuiteNode = JestSuiteNode(
+        name = suitePath,
+        modifier = JestTestModifier.NORMAL,
+        filePath = null,
+        parent = null
+    )
 ) {
-    private val beforeAllHooks = mutableListOf<() -> Unit>()
-    private val afterAllHooks = mutableListOf<() -> Unit>()
-    private val beforeEachHooks = mutableListOf<JestTestScope.() -> Unit>()
-    private val afterEachHooks = mutableListOf<JestTestScope.() -> Unit>()
-    private val testEntries = mutableListOf<Pair<String, JestTestScope.() -> Unit>>()
-    private val childSuites = mutableListOf<JestSuiteScope>()
-
-    fun beforeAll(block: () -> Unit) {
-        beforeAllHooks.add(block)
+    init {
+        if (suiteNode.defaultTimeoutMs == null) {
+            suiteNode.defaultTimeoutMs = perTestTimeoutMs
+        }
     }
 
-    fun afterAll(block: () -> Unit) {
-        afterAllHooks.add(block)
+    fun toKNodeSuite(): JestSuiteNode = suiteNode
+
+    fun beforeAll(
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend () -> Unit
+    ) {
+        suiteNode.addHook(JestLifecycleHook(JestLifecyclePhase.BEFORE_ALL, timeoutMs, block))
     }
 
-    fun beforeEach(block: JestTestScope.() -> Unit) {
-        beforeEachHooks.add(block)
+    fun afterAll(
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend () -> Unit
+    ) {
+        suiteNode.addHook(JestLifecycleHook(JestLifecyclePhase.AFTER_ALL, timeoutMs, block))
     }
 
-    fun afterEach(block: JestTestScope.() -> Unit) {
-        afterEachHooks.add(block)
+    fun beforeEach(
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        suiteNode.addHook(
+            JestLifecycleHook(JestLifecyclePhase.BEFORE_EACH, timeoutMs) {
+                currentScope().block()
+            }
+        )
     }
 
-    fun test(name: String, block: JestTestScope.() -> Unit) {
-        testEntries.add(name to block)
+    fun afterEach(
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        suiteNode.addHook(
+            JestLifecycleHook(JestLifecyclePhase.AFTER_EACH, timeoutMs) {
+                currentScope().block()
+            }
+        )
     }
 
-    fun it(name: String, block: JestTestScope.() -> Unit) {
-        testEntries.add(name to block)
+    fun test(
+        name: String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        registerTest(name, timeoutMs, JestTestModifier.NORMAL, concurrent = false, block = block)
+    }
+
+    fun it(
+        name: String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        test(name, timeoutMs, block)
+    }
+
+    fun fit(
+        name: String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        registerTest(name, timeoutMs, JestTestModifier.ONLY, concurrent = false, block = block)
+    }
+
+    fun itOnly(
+        name: String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        fit(name, timeoutMs, block)
+    }
+
+    fun xit(
+        name: String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit = {}
+    ) {
+        registerTest(name, timeoutMs, JestTestModifier.SKIP, concurrent = false, block = block)
+    }
+
+    fun itSkip(
+        name: String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit = {}
+    ) {
+        xit(name, timeoutMs, block)
+    }
+
+    fun itTodo(name: String) {
+        suiteNode.addTest(
+            JestTestCase(
+                name = name,
+                ancestors = suiteNode.ancestors(),
+                timeoutMs = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+                retries = suiteNode.resolveRetryTimes(),
+                modifier = JestTestModifier.TODO,
+                concurrent = false,
+                filePath = suiteNode.resolveFilePath(),
+                block = null
+            )
+        )
+    }
+
+    fun itConcurrent(
+        name: String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        registerTest(name, timeoutMs, JestTestModifier.NORMAL, concurrent = true, block = block)
+    }
+
+    fun itFailing(
+        name: String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        registerTest(name, timeoutMs, JestTestModifier.NORMAL, concurrent = false) {
+            var failed = false
+            try {
+                block()
+            } catch (_: Throwable) {
+                failed = true
+            }
+            if (!failed) {
+                throw AssertionError("Expected failing test \"$name\" to fail, but it passed.")
+            }
+        }
+    }
+
+    fun <T> itEach(
+        cases: List<T>,
+        nameProvider: (T) -> String,
+        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        block: suspend JestTestScope.(T) -> Unit
+    ) {
+        for (item in cases) {
+            it(nameProvider(item), timeoutMs) {
+                block(item)
+            }
+        }
     }
 
     fun describe(name: String, block: JestSuiteScope.() -> Unit) {
+        addChildSuite(name, JestTestModifier.NORMAL, block)
+    }
+
+    fun fdescribe(name: String, block: JestSuiteScope.() -> Unit) {
+        addChildSuite(name, JestTestModifier.ONLY, block)
+    }
+
+    fun describeOnly(name: String, block: JestSuiteScope.() -> Unit) {
+        fdescribe(name, block)
+    }
+
+    fun xdescribe(name: String, block: JestSuiteScope.() -> Unit) {
+        addChildSuite(name, JestTestModifier.SKIP, block)
+    }
+
+    fun describeSkip(name: String, block: JestSuiteScope.() -> Unit) {
+        xdescribe(name, block)
+    }
+
+    private fun addChildSuite(
+        name: String,
+        modifier: JestTestModifier,
+        block: JestSuiteScope.() -> Unit
+    ) {
+        val childNode = JestSuiteNode(
+            name = name,
+            modifier = modifier,
+            filePath = suiteNode.resolveFilePath(),
+            parent = suiteNode
+        )
+        suiteNode.addChild(childNode)
         val nestedPath = if (suitePath.isBlank()) name else "$suitePath > $name"
-        val nestedScope = JestSuiteScope(
+        val childScope = JestSuiteScope(
             suitePath = nestedPath,
             runnerImpl = runnerImpl,
             visualOnWindows = visualOnWindows,
-            inheritedBeforeEach = inheritedBeforeEach + beforeEachHooks,
-            inheritedAfterEach = afterEachHooks + inheritedAfterEach,
-            perTestTimeoutMs = perTestTimeoutMs
+            perTestTimeoutMs = perTestTimeoutMs,
+            suiteNode = childNode
         )
-        nestedScope.block()
-        childSuites.add(nestedScope)
+        childScope.block()
     }
 
-    internal fun executeInto(results: MutableList<JestTestResult>) {
-        runnerImpl.ensureBackendInitialized()
-        for (hook in beforeAllHooks) {
-            hook()
-        }
-
-        val combinedBeforeEach = inheritedBeforeEach + beforeEachHooks
-        val combinedAfterEach = afterEachHooks + inheritedAfterEach
-
-        try {
-            for ((testName, testBody) in testEntries) {
-                val mark = TimeSource.Monotonic.markNow()
-                val scope = JestTestScope(runnerImpl = runnerImpl, visualOnWindows = visualOnWindows)
-                val fullLabel = if (suitePath.isBlank()) testName else "$suitePath > $testName"
-                runnerImpl.updateVisualTestBanner(fullLabel, "RUNNING")
-
-                var failure: Throwable? = null
-                try {
-                    for (beforeHook in combinedBeforeEach) {
-                        scope.beforeHook()
-                    }
-                    scope.testBody()
-                } catch (t: Throwable) {
-                    failure = t
-                } finally {
-                    for (afterHook in combinedAfterEach) {
-                        try {
-                            scope.afterHook()
-                        } catch (afterErr: Throwable) {
-                            if (failure == null) failure = afterErr
-                        }
-                    }
-                    scope.cleanupTestResources()
-                }
-
-                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                if (failure == null && perTestTimeoutMs > 0L && elapsedMs > perTestTimeoutMs) {
-                    failure = AssertionError(
-                        "Test '$fullLabel' exceeded timeout of ${perTestTimeoutMs}ms (took ${elapsedMs}ms)"
+    private fun registerTest(
+        name: String,
+        timeoutMs: Long,
+        modifier: JestTestModifier,
+        concurrent: Boolean,
+        block: suspend JestTestScope.() -> Unit
+    ) {
+        suiteNode.addTest(
+            JestTestCase(
+                name = name,
+                ancestors = suiteNode.ancestors(),
+                timeoutMs = timeoutMs,
+                retries = suiteNode.resolveRetryTimes(),
+                modifier = modifier,
+                concurrent = concurrent,
+                filePath = suiteNode.resolveFilePath(),
+                block = {
+                    val scope = JestTestScope.resolveOrCreateScope(
+                        runnerImpl = runnerImpl,
+                        visualOnWindows = visualOnWindows,
+                        expectFactoryOverride = this.expect,
+                        testContext = this
                     )
+                    scope.expectMatchers.addSnapshotSerializer(GenericUiComponentSnapshotSerializer())
+                    scope.block()
                 }
-                if (failure == null) {
-                    runnerImpl.updateVisualTestBanner(fullLabel, "PASS")
-                    results.add(
-                        JestTestResult(
-                            suitePath = suitePath,
-                            testName = testName,
-                            passed = true,
-                            durationMs = elapsedMs
-                        )
-                    )
-                } else {
-                    runnerImpl.updateVisualTestBanner(fullLabel, "FAIL")
-                    results.add(
-                        JestTestResult(
-                            suitePath = suitePath,
-                            testName = testName,
-                            passed = false,
-                            durationMs = elapsedMs,
-                            failureMessage = failure.message ?: failure::class.simpleName,
-                            error = failure
-                        )
-                    )
-                }
-            }
-
-            for (child in childSuites) {
-                child.executeInto(results)
-            }
-        } finally {
-            for (hook in afterAllHooks) {
-                runCatching { hook() }
-            }
-        }
+            )
+        )
     }
+
+    private fun currentScope(): JestTestScope =
+        JestTestScope.resolveOrCreateScope(
+            runnerImpl = runnerImpl,
+            visualOnWindows = visualOnWindows
+        )
 }

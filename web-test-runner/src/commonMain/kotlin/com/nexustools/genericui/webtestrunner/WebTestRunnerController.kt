@@ -8,6 +8,12 @@ import com.nexustools.genericui.ext.webview.WebViewConsoleMessage
 import com.nexustools.genericui.ext.webview.desktop.DesktopWebViewExtensionProvider
 import com.nexustools.genericui.tests.JestSuiteReport
 import com.nexustools.genericui.tests.JestTestResult
+import com.nexustools.genericui.tests.runJestSuspend
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.JestTestCase
+import com.nexustools.knode.jest.dsl.JestTestModifier
+import com.nexustools.knode.jest.runner.JestRunConfig
+import com.nexustools.knode.jest.runner.JestRunnerEngine
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
@@ -214,38 +220,136 @@ class WebTestRunnerController(
      * and records its pass/fail result in [recordedResults].
      */
     fun executeWebviewTest(testName: String = "executeWebviewTest", script: String): JestTestResult {
-        evaluateJs("window.__testDone = false; window.__testErrors = []; window.__testStep = 'running';")
-        val errorsBefore = javaScriptErrors.size
-        evaluateJs(script)
-
-        val newJsErrors = javaScriptErrors.drop(errorsBefore)
-        val guestErrorsCount = evaluateJs("window.__testErrors ? window.__testErrors.length : 0")?.toIntOrNull() ?: 0
-        val guestFirstError = if (guestErrorsCount > 0) {
-            evaluateJs("window.__testErrors[0]")
-        } else {
-            null
-        }
-        val failureMsg = guestFirstError ?: newJsErrors.firstOrNull()
-        val passed = failureMsg == null
-        val result = JestTestResult(
-            suitePath = activeSuiteName,
-            testName = testName,
-            passed = passed,
-            durationMs = 1L,
-            failureMessage = failureMsg
+        val suiteNode = JestSuiteNode(
+            name = activeSuiteName,
+            modifier = JestTestModifier.NORMAL,
+            filePath = null,
+            parent = null
         )
+        suiteNode.addTest(
+            JestTestCase(
+                name = testName,
+                ancestors = listOf(activeSuiteName),
+                block = {
+                    evaluateJs("window.__testDone = false; window.__testErrors = []; window.__testStep = 'running';")
+                    val errorsBefore = javaScriptErrors.size
+                    evaluateJs(script)
+
+                    val newJsErrors = javaScriptErrors.drop(errorsBefore)
+                    val guestErrorsCount =
+                        evaluateJs("window.__testErrors ? window.__testErrors.length : 0")?.toIntOrNull() ?: 0
+                    val guestFirstError = if (guestErrorsCount > 0) {
+                        evaluateJs("window.__testErrors[0]")
+                    } else {
+                        null
+                    }
+                    val failureMsg = guestFirstError ?: newJsErrors.firstOrNull()
+                    if (failureMsg != null) {
+                        throw AssertionError(failureMsg)
+                    }
+                }
+            )
+        )
+        val config = JestRunConfig(verbose = false, colors = false)
+        val engine = JestRunnerEngine(config = config, reporters = emptyList())
+        val runReport = runJestSuspend {
+            engine.run(listOf(suiteNode))
+        }
+        val outcome = runReport.outcomes.firstOrNull()
+        val result = if (outcome != null) {
+            JestTestResult.fromOutcome(outcome)
+        } else {
+            JestTestResult(
+                suitePath = activeSuiteName,
+                testName = testName,
+                passed = false,
+                durationMs = 0L,
+                failureMessage = "JestRunnerEngine produced no outcome for '$testName'"
+            )
+        }
         recordedResults.add(result)
-        notifyStatus(latestLog = "[${if (passed) "PASS" else "FAIL"}] ${result.fullName}")
+        notifyStatus(latestLog = "[${if (result.passed) "PASS" else "FAIL"}] ${result.fullName}")
         return result
     }
 
     /**
+     * Runs a set of [JestSuiteNode]s directly through `knode:jest`'s [JestRunnerEngine],
+     * recording every test outcome into [recordedResults] and updating the controller banner.
+     */
+    fun runEngineSuites(
+        suites: List<JestSuiteNode>,
+        filterPattern: String? = null,
+        suiteTitle: String = activeSuiteName
+    ): JestSuiteReport {
+        val config = JestRunConfig(
+            testNamePattern = filterPattern?.takeIf { it.isNotBlank() },
+            verbose = true,
+            colors = false
+        )
+        val engine = JestRunnerEngine(
+            config = config,
+            reporters = JestRunnerEngine.buildReporters(config)
+        )
+        val runReport = runJestSuspend(timeoutMs = config.timeoutMs * 4L) {
+            engine.run(suites)
+        }
+        val report = JestSuiteReport.fromRunReport(
+            suiteName = suiteTitle,
+            runReport = runReport,
+            backendName = "webview-jest"
+        )
+        recordedResults.addAll(report.results)
+        notifyStatus(latestLog = "Engine run '$suiteTitle': ${report.passedCount}/${report.totalCount} passed")
+        return report
+    }
+
+    /**
      * Runs all guest `describe(...)` / `it(...)` / `test(...)` suites registered inside [webView]
-     * via the `__runRegisteredWebTests` communication function and returns the aggregated [JestSuiteReport].
+     * via the `__runRegisteredWebTests` communication function and reconciles them with [JestRunnerEngine].
      */
     fun runRegisteredGuestTests(filterPattern: String? = null): JestSuiteReport {
+        val beforeCount = recordedResults.size
         callGuestFunction("__runRegisteredWebTests", filterPattern.orEmpty())
-        return buildSuiteReport()
+        val guestResults = recordedResults.drop(beforeCount)
+        if (guestResults.isEmpty()) {
+            return buildSuiteReport()
+        }
+        val suiteNode = JestSuiteNode(
+            name = activeSuiteName,
+            modifier = JestTestModifier.NORMAL,
+            filePath = null,
+            parent = null
+        )
+        for (res in guestResults) {
+            suiteNode.addTest(
+                JestTestCase(
+                    name = res.testName,
+                    ancestors = listOf(res.suitePath.ifBlank { activeSuiteName }),
+                    block = {
+                        if (!res.passed) {
+                            throw AssertionError(res.failureMessage ?: "WebView guest test failed")
+                        }
+                    }
+                )
+            )
+        }
+        val config = JestRunConfig(
+            testNamePattern = filterPattern?.takeIf { it.isNotBlank() },
+            verbose = true,
+            colors = false
+        )
+        val engine = JestRunnerEngine(
+            config = config,
+            reporters = JestRunnerEngine.buildReporters(config)
+        )
+        val runReport = runJestSuspend {
+            engine.run(listOf(suiteNode))
+        }
+        return JestSuiteReport.fromRunReport(
+            suiteName = activeSuiteName,
+            runReport = runReport,
+            backendName = "webview-jest"
+        )
     }
 
     /**

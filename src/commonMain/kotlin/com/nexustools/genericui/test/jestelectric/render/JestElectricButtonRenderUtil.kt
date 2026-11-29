@@ -137,31 +137,25 @@ object JestElectricButtonRenderUtil {
         rawLabel: String
     ) {
         val styledBtn = comp as? StyledButton
-        val customBg = when {
-            !comp.isEnabled && styledBtn?.disabledBackgroundColor != null -> styledBtn.disabledBackgroundColor
-            isPressed && styledBtn?.activeBackgroundColor != null -> styledBtn.activeBackgroundColor
-            comp.isHovered && styledBtn?.hoverBackgroundColor != null -> styledBtn.hoverBackgroundColor
-            comp.isFocused && styledBtn?.focusBackgroundColor != null -> styledBtn.focusBackgroundColor
-            else -> comp.style.backgroundColor ?: comp.computedStyle?.backgroundColor
+        val stateSpec = when {
+            styledBtn == null -> null
+            !comp.isEnabled -> styledBtn.resolveDisabledVisualSpec()
+            isPressed -> styledBtn.resolveActiveVisualSpec()
+            comp.isHovered -> styledBtn.resolveHoverVisualSpec()
+            comp.isFocused -> styledBtn.resolveFocusVisualSpec()
+            else -> null
         }
-        val customBorder = when {
-            !comp.isEnabled && styledBtn?.disabledBorderColor != null -> styledBtn.disabledBorderColor
-            isPressed && styledBtn?.activeBorderColor != null -> styledBtn.activeBorderColor
-            comp.isHovered && styledBtn?.hoverBorderColor != null -> styledBtn.hoverBorderColor
-            comp.isFocused && styledBtn?.focusBorderColor != null -> styledBtn.focusBorderColor
-            else -> comp.style.borderColor
-                ?: comp.computedStyle?.borderColor
-                ?: comp.borderType?.takeIf { it != BootstrapType.NONE }?.let { ctx.resolveBootstrapColor(it) }
-        }
-        val customFg = when {
-            !comp.isEnabled && styledBtn?.disabledTextColor != null -> styledBtn.disabledTextColor
-            isPressed && styledBtn?.activeTextColor != null -> styledBtn.activeTextColor
-            comp.isHovered && styledBtn?.hoverTextColor != null -> styledBtn.hoverTextColor
-            comp.isFocused && styledBtn?.focusTextColor != null -> styledBtn.focusTextColor
-            else -> comp.style.color
-                ?: comp.computedStyle?.textColor
-                ?: comp.textColorType?.takeIf { it != BootstrapType.NONE }?.let { ctx.resolveBootstrapColor(it) }
-        }
+        val customBg = stateSpec?.backgroundColor
+            ?: comp.style.backgroundColor
+            ?: comp.computedStyle?.backgroundColor
+        val customBorder = stateSpec?.borderColor
+            ?: comp.style.borderColor
+            ?: comp.computedStyle?.borderColor
+            ?: comp.bootstrap.borderType?.takeIf { it != BootstrapType.NONE }?.let { ctx.resolveBootstrapColor(it) }
+        val customFg = stateSpec?.textColor
+            ?: comp.style.color
+            ?: comp.computedStyle?.textColor
+            ?: comp.bootstrap.textColorType?.takeIf { it != BootstrapType.NONE }?.let { ctx.resolveBootstrapColor(it) }
 
         val styledSpec = styledBtn?.resolveCurrentVisualSpec()
         val effBackdropFilter = if (styledSpec != null && w > 0 && h > 0) {
@@ -196,8 +190,8 @@ object JestElectricButtonRenderUtil {
 
         if (effBackdropFilter != null && ctx.buffer.pixelFormat == PixelFormat.RGBA_8888) {
             val radiusPx = styledSpec?.borderRadiusPx
-                ?: comp.style.borderRadiusPx
-                ?: comp.computedStyle?.borderRadiusPx
+                ?: comp.style.borderRadius?.topLeft?.resolvePx()
+                ?: comp.computedStyle?.borderRadius?.topLeft?.resolvePx()
                 ?: 0f
             val filtered = effBackdropFilter.applyBackdropToImageBufferRegion(
                 buffer = ctx.buffer,
@@ -222,7 +216,12 @@ object JestElectricButtonRenderUtil {
                 JestElectricControlTintRenderUtil.fillRectAlpha(ctx.buffer, x, y, w, h, fillBg)
             }
         }
-        val explicitBorderW = comp.style.borderWidthPx ?: comp.computedStyle?.borderWidthPx
+        val explicitBorderW = (
+            comp.style.borderWidth?.top
+                ?: comp.style.borderTopWidth
+                ?: comp.computedStyle?.borderWidth?.top
+                ?: comp.computedStyle?.borderTopWidth
+            )?.resolvePx()
         val borderCol = customBorder ?: if (effBackdropFilter == null || (explicitBorderW ?: 0f) > 0f) ctx.borderStrong else null
         if (borderCol != null && borderCol.a > 0 && (explicitBorderW == null || explicitBorderW > 0f)) {
             val borderThickness = (explicitBorderW ?: 1f)
@@ -293,8 +292,8 @@ object JestElectricButtonRenderUtil {
         val caretW = 22.coerceAtMost((w / 3).coerceAtLeast(14))
         val mainW = (w - caretW).coerceAtLeast(12)
         val allowBs = ctx.allowsBootstrapTypeOnComponent(comp)
-        val effectiveType = if (allowBs) comp.type else BootstrapType.NONE
-        val effectiveOutline = if (allowBs) comp.outline else false
+        val effectiveType = if (allowBs) (comp.bootstrap.type ?: BootstrapType.NONE) else BootstrapType.NONE
+        val effectiveOutline = if (allowBs) comp.bootstrap.outline else false
 
         JestElectricControlTintRenderUtil.renderTintedNativeControl(
             ctx = ctx,

@@ -1,41 +1,87 @@
 package com.nexustools.genericui.tests.swing
 
+import com.nexustools.genericui.core.GenericUI
+import com.nexustools.genericui.swing.SwingApplicationImpl
 import com.nexustools.genericui.tests.JestElectricNativeRegistry
 import com.nexustools.genericui.tests.JestElectricRunner
 import com.nexustools.genericui.tests.JestSuiteReport
 import com.nexustools.genericui.tests.JestSuiteScope
-import org.junit.After
-import org.junit.Before
+import com.nexustools.genericui.threading.GenericUiThreading
+import com.nexustools.knode.jest.dsl.JestLifecycleHook
+import com.nexustools.knode.jest.dsl.JestLifecyclePhase
+import com.nexustools.knode.jest.dsl.JestSuiteNode
 
 /**
- * Base class for JUnit 4 tests running against the Java Swing backend using `JestElectricRunner`.
+ * Base class / helper for Java Swing suites running on `knode:jest` via [JestElectricRunner]
+ * and [SwingJestEnvironment] (zero JUnit dependencies).
  */
 abstract class JestElectricSwingTestBase(
     private val headless: Boolean = true
 ) {
     protected lateinit var swingRunnerImpl: SwingJUnitRunnerNativeImpl
 
-    @Before
-    fun setUpJestElectricSwingRunner() {
-        swingRunnerImpl = SwingJUnitRunnerNativeImpl(headless = headless)
-        swingRunnerImpl.ensureBackendInitialized()
-        JestElectricNativeRegistry.register(swingRunnerImpl)
+    fun setupSwingRunner() {
+        swingRunnerImpl = SwingJestElectricBootstrap.install(headless = headless)
     }
 
-    @After
-    fun tearDownJestElectricSwingRunner() {
-        swingRunnerImpl.closeVisualWindow()
+    fun tearDownSwingRunner() {
+        if (::swingRunnerImpl.isInitialized) {
+            try {
+                swingRunnerImpl.closeVisualWindow()
+            } catch (_: Throwable) {
+            }
+        }
+        GenericUiThreading.flushAllQueues()
+        SwingApplicationImpl.interactiveSwingGuiEnabled = true
+        GenericUI.activeFactory = null
         JestElectricNativeRegistry.resetToDefault()
+    }
+
+    protected fun swingSuite(
+        suiteName: String,
+        visualOnWindows: Boolean = !headless,
+        perTestTimeoutMs: Long = 15_000L,
+        block: JestSuiteScope.() -> Unit
+    ): JestSuiteNode {
+        val impl = SwingJestElectricBootstrap.install(headless = headless)
+        swingRunnerImpl = impl
+        val node = JestElectricRunner.suite(
+            suiteName = suiteName,
+            visualOnWindows = visualOnWindows,
+            perTestTimeoutMs = perTestTimeoutMs,
+            runnerImpl = impl,
+            block = block
+        )
+        node.addHook(
+            JestLifecycleHook(JestLifecyclePhase.BEFORE_ALL, perTestTimeoutMs) {
+                setupSwingRunner()
+            }
+        )
+        node.addHook(
+            JestLifecycleHook(JestLifecyclePhase.AFTER_ALL, perTestTimeoutMs) {
+                tearDownSwingRunner()
+            }
+        )
+        return node
     }
 
     protected fun describeSwingSuite(
         suiteName: String,
+        visualOnWindows: Boolean = !headless,
+        throwOnFailure: Boolean = true,
         block: JestSuiteScope.() -> Unit
-    ): JestSuiteReport = JestElectricRunner.describe(
-        suiteName = suiteName,
-        visualOnWindows = false,
-        throwOnFailure = true,
-        runnerImpl = swingRunnerImpl,
-        block = block
-    )
+    ): JestSuiteReport {
+        setupSwingRunner()
+        return try {
+            JestElectricRunner.runSuite(
+                suiteName = suiteName,
+                visualOnWindows = visualOnWindows,
+                throwOnFailure = throwOnFailure,
+                runnerImpl = swingRunnerImpl,
+                block = block
+            )
+        } finally {
+            tearDownSwingRunner()
+        }
+    }
 }

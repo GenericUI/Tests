@@ -1,16 +1,14 @@
 package com.nexustools.genericui.webtestrunner
 
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class WebTestRunnerTest {
+@JestSuite
+val webTestRunnerSuite: JestSuiteNode = jestSuite("WebTestRunnerTest") {
 
-    @Test
-    fun testWebViewBidirectionalCommunicationFunctionsAndEvents() {
+    it("handles WebView bidirectional communication functions and events") {
         val controller = WebTestRunnerController()
         val webView = controller.webView
 
@@ -19,8 +17,8 @@ class WebTestRunnerTest {
             pingPayloadReceived = payload
             "{\"reply\":\"pong\",\"echo\":${payload.ifEmpty { "\"\"" }}}"
         }
-        assertTrue(webView.hasCommunicationFunction("hostPing"))
-        assertTrue(webView.getCommunicationFunctionNames().contains("hostPing"))
+        expect(webView.hasCommunicationFunction("hostPing")).toBe(true)
+        expect(webView.getCommunicationFunctionNames().contains("hostPing")).toBe(true)
 
         controller.loadWebHtml(
             """
@@ -45,23 +43,20 @@ class WebTestRunnerTest {
             baseUrl = "https://genericui.local/index.html"
         )
 
-        assertEquals("\"hello-host\"", pingPayloadReceived)
-        assertEquals(
-            "{\"reply\":\"pong\",\"echo\":\"hello-host\"}",
-            controller.evaluateJs("document.getElementById('bridge-output').textContent")
-        )
-        assertTrue(controller.receivedWebMessages.contains("guest-ready-signal"))
-        assertTrue(controller.consoleMessages.any { it.message.contains("Bridge test guest initialized") })
+        expect(pingPayloadReceived).toBe("\"hello-host\"")
+        expect(controller.evaluateJs("document.getElementById('bridge-output').textContent"))
+            .toBe("{\"reply\":\"pong\",\"echo\":\"hello-host\"}")
+        expect(controller.receivedWebMessages.contains("guest-ready-signal")).toBe(true)
+        expect(controller.consoleMessages.any { it.message.contains("Bridge test guest initialized") }).toBe(true)
 
         val multiplied = controller.callGuestFunction("guestMultiply", "14")
-        assertEquals("42", multiplied)
+        expect(multiplied).toBe("42")
 
         controller.unregisterHostFunction("hostPing")
-        assertFalse(webView.hasCommunicationFunction("hostPing"))
+        expect(webView.hasCommunicationFunction("hostPing")).toBe(false)
     }
 
-    @Test
-    fun testFullGenericUiWebBuildHtmlLoadingAndDynamicScriptExecution() {
+    it("loads full GenericUI web build HTML and executes dynamic script") {
         val controller = WebTestRunnerController()
 
         controller.loadWebHtml(
@@ -93,17 +88,16 @@ class WebTestRunnerTest {
             baseUrl = "file:///app/index.html"
         )
 
-        assertTrue(
+        expect(
             controller.waitForScreenLoad(
                 requiredElementIds = listOf("genericui-mounted-root"),
                 requiredSelectors = listOf("script[type=\"loader-js\"]", "genericui:app"),
                 customPredicateJs = "document.getElementById('genericui-mounted-root').textContent.indexOf('app.js') >= 0"
             )
-        )
+        ).toBe(true)
     }
 
-    @Test
-    fun testGuestDescribeItExpectAndExecuteWebviewTestReporting() {
+    it("bridges guest describe/it/expect and executes WebView tests via JestRunnerEngine") {
         val controller = WebTestRunnerController()
 
         controller.loadWebHtml(
@@ -137,10 +131,10 @@ class WebTestRunnerTest {
         )
 
         val suiteReport = controller.runRegisteredGuestTests()
-        assertEquals(2, suiteReport.totalCount)
-        assertEquals(2, suiteReport.passedCount)
-        assertEquals(0, suiteReport.failedCount)
-        assertTrue(suiteReport.allPassed)
+        expect(suiteReport.totalCount).toBe(2)
+        expect(suiteReport.passedCount).toBe(2)
+        expect(suiteReport.failedCount).toBe(0)
+        expect(suiteReport.allPassed).toBe(true)
 
         val inlineResult = controller.executeWebviewTest(
             testName = "Inline click verification",
@@ -149,12 +143,11 @@ class WebTestRunnerTest {
                 expect(document.getElementById('counter-btn').textContent).toBe('Clicks: 2');
             """.trimIndent()
         )
-        assertTrue(inlineResult.passed)
-        assertEquals(3, controller.recordedResults.size)
+        expect(inlineResult.passed).toBe(true)
+        expect(controller.recordedResults.size).toBe(3)
     }
 
-    @Test
-    fun testCliConfigParsingAndLogWriterFormatting() {
+    it("parses CLI config and formats desktop log and XML report") {
         val cliConfig = WebTestRunnerCliConfig.parse(
             listOf(
                 "--web-dist", "build/dist/js/productionExecutable",
@@ -167,15 +160,15 @@ class WebTestRunnerTest {
             )
         )
 
-        assertEquals("build/dist/js/productionExecutable", cliConfig.webDistDir)
-        assertEquals("index.html", cliConfig.entryFile)
-        assertEquals("build/dist/js/productionExecutable/index.html", cliConfig.resolveLoadUrl())
-        assertEquals("CounterButtonSuite", cliConfig.filterPattern)
-        assertEquals("build/reports/desktop-tests.log", cliConfig.logFilePath)
-        assertEquals("build/reports", cliConfig.reportDirPath)
-        assertEquals(45_000L, cliConfig.timeoutMs)
-        assertTrue(cliConfig.headless)
-        assertTrue(cliConfig.hasTargetToRun)
+        expect(cliConfig.webDistDir).toBe("build/dist/js/productionExecutable")
+        expect(cliConfig.entryFile).toBe("index.html")
+        expect(cliConfig.resolveLoadUrl()).toBe("build/dist/js/productionExecutable/index.html")
+        expect(cliConfig.filterPattern).toBe("CounterButtonSuite")
+        expect(cliConfig.logFilePath).toBe("build/reports/desktop-tests.log")
+        expect(cliConfig.reportDirPath).toBe("build/reports")
+        expect(cliConfig.timeoutMs).toBe(45_000L)
+        expect(cliConfig.headless).toBe(true)
+        expect(cliConfig.hasTargetToRun).toBe(true)
 
         val controller = WebTestRunnerController()
         controller.loadWebHtml(
@@ -198,26 +191,25 @@ class WebTestRunnerTest {
 
         val logWriter = WebTestRunnerLogWriter()
         val interruptedText = logWriter.writeInitialInterruptedMarker(null)
-        assertTrue(interruptedText.contains("Status: Tests interupted"))
+        expect(interruptedText.contains("Status: Tests interupted")).toBe(true)
 
         val finalLog = logWriter.formatDesktopTestsLog(
             report = report,
             consoleMessages = controller.consoleMessages,
             jsErrors = controller.javaScriptErrors
         )
-        assertTrue(finalLog.contains("[PASS] LogWriterSuite > passes arithmetic check"))
-        assertTrue(finalLog.contains("SUCCESS: All tests completed cleanly."))
+        expect(finalLog.contains("[PASS] LogWriterSuite > passes arithmetic check")).toBe(true)
+        expect(finalLog.contains("SUCCESS: All tests completed cleanly.")).toBe(true)
 
         val junitXml = logWriter.formatJUnitXml(report)
-        assertTrue(junitXml.contains("<testsuite"))
-        assertTrue(junitXml.contains("name=\"passes arithmetic check\""))
+        expect(junitXml.contains("<testsuite")).toBe(true)
+        expect(junitXml.contains("name=\"passes arithmetic check\"")).toBe(true)
     }
 
-    @Test
-    fun testWebTestRunnerFragmentUpdatesBadgesOnTestCompletion() {
+    it("updates WebTestRunnerFragment HUD badges on test completion") {
         val fragment = WebTestRunnerFragment()
-        assertNotNull(fragment.webView)
-        assertEquals("Ready", fragment.currentStatusBadge.text)
+        expect(fragment.webView).toBeNotNull()
+        expect(fragment.currentStatusBadge.text).toBe("Ready")
 
         fragment.controller.loadWebHtml(
             """
@@ -237,9 +229,9 @@ class WebTestRunnerTest {
         )
 
         val report = fragment.controller.runRegisteredGuestTests()
-        assertTrue(report.allPassed)
-        assertEquals("Passed: 1", fragment.passedCountBadge.text)
-        assertEquals("Failed: 0", fragment.failedCountBadge.text)
-        assertEquals(BootstrapType.SUCCESS, fragment.currentStatusBadge.type)
+        expect(report.allPassed).toBe(true)
+        expect(fragment.passedCountBadge.text).toBe("Passed: 1")
+        expect(fragment.failedCountBadge.text).toBe("Failed: 0")
+        expect(fragment.currentStatusBadge.type).toBe(BootstrapType.SUCCESS)
     }
 }

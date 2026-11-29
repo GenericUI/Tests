@@ -86,7 +86,10 @@ object JestElectricComponentSnapshotRenderer {
             ?: app.currentFragment
 
         if (activeFrag == null && app is FragmentApplication) {
-            runCatching { app.onCreateMainFragment() }
+            try {
+                app.onCreateMainFragment()
+            } catch (_: Throwable) {
+            }
         }
         val rootFrag = (app as? FragmentApplication)?.currentFragment
             ?: win.fragmentContainer?.currentFragment
@@ -159,7 +162,7 @@ object JestElectricComponentSnapshotRenderer {
     /**
      * Dispatches rendering of a single [comp] subtree at `(x, y, w, h)` to the appropriate
      * type-grouped `JestElectric*RenderUtil` class after applying CSS positioning, signed
-     * `CssTransform2D`, proximal `position: relative` containing-block propagation, and
+     * [CssTransform], proximal `position: relative` containing-block propagation, and
      * hit-test scene recording.
      */
     fun renderComponent(

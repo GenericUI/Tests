@@ -1,5 +1,6 @@
 plugins {
     id("com.nexustools.genericui")
+    id("com.nexustools.knode.jest")
 }
 
 group = "com.nexustools.genericui.webtestrunner"

@@ -23,41 +23,36 @@ import com.nexustools.genericui.tests.createPlatformDefaultJestElectricRunner
 import com.nexustools.genericui.tests.ipados.IpadosJestElectricBootstrap
 import com.nexustools.genericui.tests.ipados.IpadosJestElectricRunnerNativeImpl
 import com.nexustools.genericui.window.TitleBar
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
 /**
  * Self-tests for Apple UIKit test runners covering BOTH [BackendTarget.IOS] (`IosNativeFactory`)
  * and [BackendTarget.IPadOS] (`IpadosNativeFactory`).
  */
-class IosAndIpadosJestElectricRunnerTest {
-
-    @AfterTest
-    fun tearDownAppleRunners() {
+@JestSuite
+val iosAndIpadosJestElectricRunnerSuite: JestSuiteNode = jestSuite("IosAndIpadosJestElectricRunnerTest") {
+    afterEach {
         IpadosMenuBarBridge.registerAndRebuild(null)
         JestElectricNativeRegistry.resetToDefault()
         GenericUI.activeFactory = null
     }
 
-    @Test
-    fun testIosAndIpadosBootstrapsAndMultiTargetRunnerExecution() {
+    it("executes iOS and iPadOS bootstraps and multi-target UIKit runner suites") {
         val iosRunner = IosJestElectricBootstrap.install()
-        assertEquals(BackendTarget.IOS, iosRunner.backendTarget)
-        assertEquals("ios-uikit", iosRunner.backendName)
-        assertEquals(BackendTarget.IOS, GenericUI.activeFactory?.backendTarget)
-        assertTrue(GenericUI.activeFactory is IosNativeFactory)
-        assertTrue(JestElectricNativeRegistry.forTarget(BackendTarget.IPadOS) is IpadosJestElectricRunnerNativeImpl)
+        expect(iosRunner.backendTarget).toBe(BackendTarget.IOS)
+        expect(iosRunner.backendName).toBe("ios-uikit")
+        expect(GenericUI.activeFactory?.backendTarget).toBe(BackendTarget.IOS)
+        expect(GenericUI.activeFactory is IosNativeFactory).toBe(true)
+        expect(JestElectricNativeRegistry.forTarget(BackendTarget.IPadOS) is IpadosJestElectricRunnerNativeImpl).toBe(true)
 
         val ipadosRunner = IpadosJestElectricBootstrap.install()
-        assertEquals(BackendTarget.IPadOS, ipadosRunner.backendTarget)
-        assertEquals("ipados-uikit", ipadosRunner.backendName)
-        assertEquals(BackendTarget.IPadOS, GenericUI.activeFactory?.backendTarget)
-        assertTrue(GenericUI.activeFactory is IpadosNativeFactory)
-        assertTrue(JestElectricNativeRegistry.forTarget(BackendTarget.IOS) is IosJestElectricRunnerNativeImpl)
+        expect(ipadosRunner.backendTarget).toBe(BackendTarget.IPadOS)
+        expect(ipadosRunner.backendName).toBe("ipados-uikit")
+        expect(GenericUI.activeFactory?.backendTarget).toBe(BackendTarget.IPadOS)
+        expect(GenericUI.activeFactory is IpadosNativeFactory).toBe(true)
+        expect(JestElectricNativeRegistry.forTarget(BackendTarget.IOS) is IosJestElectricRunnerNativeImpl).toBe(true)
 
         val reports = JestElectricRunner.runSuiteAcrossTargets(
             suiteName = "Apple UIKit Verification",
@@ -113,10 +108,10 @@ class IosAndIpadosJestElectricRunnerTest {
                     expect(activeFactory.supportsMultipleWindows).toBe(true)
                     expect(activeFactory.supportsSystemMenuBar).toBe(true)
                     expect(appCtrl.app.mainWindow.titleCapabilities).toBe(IpadosWindowImpl.DEFAULT_TITLE_CAPABILITIES)
-                    assertTrue(IpadosMenuBarBridge.lastBuiltMenus.isNotEmpty())
+                    expect(IpadosMenuBarBridge.lastBuiltMenus.isNotEmpty()).toBe(true)
                 } else {
-                    assertFalse(activeFactory.supportsMultipleWindows)
-                    assertFalse(activeFactory.supportsSystemMenuBar)
+                    expect(activeFactory.supportsMultipleWindows).toBe(false)
+                    expect(activeFactory.supportsSystemMenuBar).toBe(false)
                 }
             }
 
@@ -137,19 +132,18 @@ class IosAndIpadosJestElectricRunnerTest {
             }
         }
 
-        assertEquals(2, reports.size)
-        assertTrue(reports.getValue(BackendTarget.IOS).allPassed)
-        assertTrue(reports.getValue(BackendTarget.IPadOS).allPassed)
+        expect(reports.size).toBe(2)
+        expect(reports.getValue(BackendTarget.IOS).allPassed).toBe(true)
+        expect(reports.getValue(BackendTarget.IPadOS).allPassed).toBe(true)
     }
 
-    @Test
-    fun testPlatformDefaultRunnerSelectsIosNativeRunner() {
+    it("platform default runner selects IosJestElectricRunnerNativeImpl") {
         JestElectricNativeRegistry.resetToDefault()
         val defaultRunner = createPlatformDefaultJestElectricRunner()
-        assertNotEquals(DefaultJestElectricRunnerNativeImpl::class, defaultRunner::class)
-        assertTrue(defaultRunner is IosJestElectricRunnerNativeImpl)
-        assertTrue(JestElectricNativeRegistry.current() is IosJestElectricRunnerNativeImpl)
-        assertEquals(BackendTarget.IOS, defaultRunner.backendTarget)
-        assertTrue(GenericUI.activeFactory is IosNativeFactory)
+        expect(defaultRunner::class).not.toBe(DefaultJestElectricRunnerNativeImpl::class)
+        expect(defaultRunner is IosJestElectricRunnerNativeImpl).toBe(true)
+        expect(JestElectricNativeRegistry.current() is IosJestElectricRunnerNativeImpl).toBe(true)
+        expect(defaultRunner.backendTarget).toBe(BackendTarget.IOS)
+        expect(GenericUI.activeFactory is IosNativeFactory).toBe(true)
     }
 }

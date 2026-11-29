@@ -211,7 +211,10 @@ object JestElectricContainerChromeRenderUtil {
                 val gap = (comp.style.gap?.resolvePx()?.roundToInt()
                     ?: comp.computedStyle?.gap?.resolvePx()?.roundToInt()
                     ?: 6).coerceIn(2, 24)
-                val dir = comp.flexDirection
+                val dir = comp.style.flexDirection
+                    ?: comp.computedStyle?.flexDirection
+                    ?: comp.bootstrap.flexDirection
+                    ?: FlexDirection.ROW
                 val wrap = shouldWrapFlexChildren(comp)
                 if (dir == FlexDirection.ROW || dir == FlexDirection.ROW_REVERSE) {
                     renderHorizontalChildren(
@@ -245,7 +248,7 @@ object JestElectricContainerChromeRenderUtil {
                 val gap = (comp.style.gap?.resolvePx()?.roundToInt()
                     ?: comp.computedStyle?.gap?.resolvePx()?.roundToInt()
                     ?: 6).coerceIn(2, 24)
-                val isRow = comp.flexDirection == FlexDirection.ROW ||
+                val isRow = comp.computedStyle?.flexDirection == FlexDirection.ROW ||
                     comp.style.flexDirection == FlexDirection.ROW ||
                     comp.bootstrap.flexDirection == FlexDirection.ROW ||
                     comp.hasClass("flex-row") ||
@@ -317,21 +320,21 @@ object JestElectricContainerChromeRenderUtil {
     ): StyledVisualSpec? {
         if (spec == null || allowBootstrapTint) return spec
         val sc = comp as? StyledComponent
+        val cs = comp.computedStyle
         val explicitHasBg = comp.style.backgroundColor != null ||
-            comp.computedStyle?.backgroundColor != null ||
+            cs?.backgroundColor != null ||
             (sc != null && (
-                sc.customBackgroundColor != null ||
-                    (!sc.isEnabled && (sc.disabledBackgroundColor != null || sc.computedStyle?.disabledStyle?.backgroundColor != null)) ||
-                    (sc.isActivePressed && (sc.activeBackgroundColor != null || sc.computedStyle?.activeStyle?.backgroundColor != null)) ||
-                    (sc.isHovered && (sc.hoverBackgroundColor != null || sc.computedStyle?.hoverStyle?.backgroundColor != null))
+                (!sc.isEnabled && cs?.disabledStyle?.backgroundColor != null) ||
+                    (sc.isActivePressed && cs?.activeStyle?.backgroundColor != null) ||
+                    (sc.isHovered && cs?.hoverStyle?.backgroundColor != null)
                 ))
         val explicitHasBorder = comp.style.borderColor != null ||
-            comp.computedStyle?.borderColor != null ||
+            cs?.borderColor != null ||
             (sc != null && (
-                (!sc.isEnabled && (sc.disabledBorderColor != null || sc.computedStyle?.disabledStyle?.borderColor != null)) ||
-                    (sc.isActivePressed && (sc.activeBorderColor != null || sc.computedStyle?.activeStyle?.borderColor != null)) ||
-                    (sc.isHovered && (sc.hoverBorderColor != null || sc.computedStyle?.hoverStyle?.borderColor != null)) ||
-                    (sc.isFocused && (sc.focusBorderColor != null || sc.computedStyle?.focusStyle?.borderColor != null))
+                (!sc.isEnabled && cs?.disabledStyle?.borderColor != null) ||
+                    (sc.isActivePressed && cs?.activeStyle?.borderColor != null) ||
+                    (sc.isHovered && cs?.hoverStyle?.borderColor != null) ||
+                    (sc.isFocused && cs?.focusStyle?.borderColor != null)
                 ))
         return spec.copy(
             backgroundColor = if (explicitHasBg) spec.backgroundColor else null,
@@ -351,7 +354,7 @@ object JestElectricContainerChromeRenderUtil {
     ) {
         val allowFullStyle = ctx.allowsFullComponentStyleOnContainer(comp)
         val effSpec = sanitizeVisualSpec(comp, spec, allowBootstrapTint)
-        val effOpacity = (effSpec?.opacity ?: comp.opacity).coerceIn(0f, 1f)
+        val effOpacity = (effSpec?.opacity ?: comp.style.opacity ?: comp.computedStyle?.opacity ?: 1f).coerceIn(0f, 1f)
         if (effOpacity <= 0.001f || w <= 0 || h <= 0) return
 
         fun applyOpacity(c: RgbaColor): RgbaColor =
@@ -366,8 +369,8 @@ object JestElectricContainerChromeRenderUtil {
         }
         if (effFilter != null && ctx.buffer.pixelFormat == PixelFormat.RGBA_8888) {
             val radiusPx = effSpec?.borderRadiusPx
-                ?: comp.style.borderRadiusPx
-                ?: comp.computedStyle?.borderRadiusPx
+                ?: comp.style.borderRadius?.topLeft?.resolvePx()
+                ?: comp.computedStyle?.borderRadius?.topLeft?.resolvePx()
                 ?: 0f
             val filtered = effFilter.applyBackdropToImageBufferRegion(
                 buffer = ctx.buffer,
@@ -383,10 +386,9 @@ object JestElectricContainerChromeRenderUtil {
         }
 
         val bgType = if (allowBootstrapTint) {
-            comp.backgroundType?.takeIf { it != BootstrapType.NONE }
-                ?: comp.bootstrap.backgroundType?.takeIf { it != BootstrapType.NONE }
+            comp.bootstrap.backgroundType?.takeIf { it != BootstrapType.NONE }
                 ?: if (AestheticStylePolicy.isBootstrapSpecificNonControlComponent(comp)) {
-                    comp.type?.takeIf { it != BootstrapType.NONE }
+                    comp.bootstrap.type?.takeIf { it != BootstrapType.NONE }
                 } else {
                     null
                 }
@@ -394,8 +396,7 @@ object JestElectricContainerChromeRenderUtil {
             null
         }
         val borderType = if (allowBootstrapTint) {
-            comp.borderType?.takeIf { it != BootstrapType.NONE }
-                ?: comp.bootstrap.borderType?.takeIf { it != BootstrapType.NONE }
+            comp.bootstrap.borderType?.takeIf { it != BootstrapType.NONE }
         } else {
             null
         }
@@ -430,7 +431,16 @@ object JestElectricContainerChromeRenderUtil {
 
         if (borderColor != null && borderColor.a > 0) {
             val thickness = if (allowFullStyle) {
-                (effSpec?.borderWidthPx ?: comp.style.borderWidthPx ?: comp.computedStyle?.borderWidthPx ?: 1f)
+                (
+                    effSpec?.borderWidthPx
+                        ?: (
+                            comp.style.borderWidth?.top
+                                ?: comp.style.borderTopWidth
+                                ?: comp.computedStyle?.borderWidth?.top
+                                ?: comp.computedStyle?.borderTopWidth
+                            )?.resolvePx()
+                        ?: 1f
+                    )
                     .roundToInt()
                     .coerceIn(1, 4)
             } else {
@@ -457,7 +467,7 @@ object JestElectricContainerChromeRenderUtil {
         comp: Divider
     ) {
         val color = if (ctx.allowsBootstrapTypeOnComponent(comp)) {
-            comp.borderType?.takeIf { it != BootstrapType.NONE }?.let { ctx.resolveBootstrapColor(it) }
+            comp.bootstrap.borderType?.takeIf { it != BootstrapType.NONE }?.let { ctx.resolveBootstrapColor(it) }
         } else {
             null
         } ?: ctx.borderSubtle
@@ -474,7 +484,7 @@ object JestElectricContainerChromeRenderUtil {
         banner: Banner,
         depth: Int
     ) {
-        val accent = ctx.resolveBootstrapColor(banner.type)
+        val accent = ctx.resolveBootstrapColor(banner.bootstrap.type ?: BootstrapType.WARNING)
         val bg = accent.blendOverSurface(ctx.bgCard, 0.22f)
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, bg)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, accent, 1)
@@ -513,8 +523,8 @@ object JestElectricContainerChromeRenderUtil {
         card: Card,
         depth: Int
     ) {
-        val bgType = card.backgroundType?.takeIf { it != BootstrapType.NONE }
-            ?: card.type.takeIf { it != BootstrapType.NONE }
+        val bgType = card.bootstrap.backgroundType?.takeIf { it != BootstrapType.NONE }
+            ?: card.bootstrap.type?.takeIf { it != BootstrapType.NONE }
         val bg = when {
             ctx.allowsFullComponentStyleOnContainer(card) && card.style.backgroundColor != null ->
                 card.style.backgroundColor!!
@@ -523,11 +533,12 @@ object JestElectricContainerChromeRenderUtil {
         }
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, bg)
 
+        val borderType = card.bootstrap.borderType
         val borderColor = when {
             ctx.allowsFullComponentStyleOnContainer(card) && card.style.borderColor != null ->
                 card.style.borderColor!!
-            card.borderType != null && card.borderType != BootstrapType.NONE ->
-                ctx.resolveBootstrapColor(card.borderType)
+            borderType != null && borderType != BootstrapType.NONE ->
+                ctx.resolveBootstrapColor(borderType)
             else -> ctx.borderSubtle
         }
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, borderColor, 1)
@@ -579,7 +590,7 @@ object JestElectricContainerChromeRenderUtil {
         h: Int,
         alert: Alert
     ) {
-        val accent = ctx.resolveBootstrapColor(alert.type)
+        val accent = ctx.resolveBootstrapColor(alert.bootstrap.type)
         val bg = accent.blendOverSurface(ctx.bgCard, 0.22f)
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, bg)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, accent, 1)
@@ -647,13 +658,33 @@ object JestElectricContainerChromeRenderUtil {
             comp.style.flexWrap == FlexWrap.WRAP_REVERSE ||
             comp.computedStyle?.flexWrap == FlexWrap.WRAP ||
             comp.computedStyle?.flexWrap == FlexWrap.WRAP_REVERSE ||
-            comp.flexWrap == FlexWrap.WRAP ||
-            comp.flexWrap == FlexWrap.WRAP_REVERSE ||
+            (comp as? HStack)?.flexWrap == FlexWrap.WRAP ||
+            (comp as? HStack)?.flexWrap == FlexWrap.WRAP_REVERSE ||
             comp.hasClass("flex-wrap")
 
     private fun resolveContainerInset(comp: AbstractComponent): Int {
-        if (comp is StyledContainer || comp.padding.top > 0 || comp.padding.left > 0) {
-            return max(comp.padding.left, comp.padding.top).coerceIn(0, 16)
+        val padLeft = (
+            comp.style.paddingLeft
+                ?: comp.style.padding?.left
+                ?: comp.computedStyle?.paddingLeft
+                ?: comp.computedStyle?.padding?.left
+            )?.resolvePx()?.roundToInt()
+            ?: comp.bootstrap.paddingStart?.toPixels()
+            ?: comp.bootstrap.paddingX?.toPixels()
+            ?: comp.bootstrap.padding?.toPixels()
+            ?: 0
+        val padTop = (
+            comp.style.paddingTop
+                ?: comp.style.padding?.top
+                ?: comp.computedStyle?.paddingTop
+                ?: comp.computedStyle?.padding?.top
+            )?.resolvePx()?.roundToInt()
+            ?: comp.bootstrap.paddingTop?.toPixels()
+            ?: comp.bootstrap.paddingY?.toPixels()
+            ?: comp.bootstrap.padding?.toPixels()
+            ?: 0
+        if (comp is StyledContainer || padTop > 0 || padLeft > 0) {
+            return max(padLeft, padTop).coerceIn(0, 16)
         }
         return 0
     }
@@ -902,8 +933,7 @@ object JestElectricContainerChromeRenderUtil {
     }
 
     fun estimateInlineWidth(comp: AbstractComponent): Int {
-        comp.widthPx?.takeIf { it > 0 }?.let { return it }
-        comp.style.width?.resolvePx()?.roundToInt()?.takeIf { it > 0 }?.let { return it }
+        (comp.style.width ?: comp.computedStyle?.width)?.resolvePx()?.roundToInt()?.takeIf { it > 0 }?.let { return it }
         return when (comp) {
             is Button -> (JestElectricControlTintRenderUtil.measureTextWidth(comp.text.ifEmpty { "Btn" }, 1) + 22).coerceIn(32, 220)
             is Badge -> (JestElectricControlTintRenderUtil.measureTextWidth(comp.text, 1) + 18).coerceIn(36, 220)
@@ -919,8 +949,7 @@ object JestElectricContainerChromeRenderUtil {
     }
 
     fun estimateInlineHeight(comp: AbstractComponent, availH: Int): Int {
-        comp.heightPx?.takeIf { it > 0 }?.let { return it.coerceAtMost(availH) }
-        comp.style.height?.resolvePx()?.roundToInt()?.takeIf { it > 0 }?.let { return it.coerceAtMost(availH) }
+        (comp.style.height ?: comp.computedStyle?.height)?.resolvePx()?.roundToInt()?.takeIf { it > 0 }?.let { return it.coerceAtMost(availH) }
         return when (comp) {
             is Button, is TextField, is Select -> 26
             is Badge, is CheckBox, is Slider, is ProgressBar -> 22
@@ -931,8 +960,7 @@ object JestElectricContainerChromeRenderUtil {
     }
 
     fun estimateNaturalHeight(comp: AbstractComponent, availW: Int): Int {
-        comp.heightPx?.takeIf { it > 0 }?.let { return it }
-        comp.style.height?.resolvePx()?.roundToInt()?.takeIf { it > 0 }?.let { return it }
+        (comp.style.height ?: comp.computedStyle?.height)?.resolvePx()?.roundToInt()?.takeIf { it > 0 }?.let { return it }
         return when (comp) {
             is Divider -> 8
             is Heading -> if (comp.level <= 2) 26 else 20
@@ -957,7 +985,11 @@ object JestElectricContainerChromeRenderUtil {
                 }
             }
             is FlexBox -> {
-                if (comp.flexDirection == FlexDirection.ROW || comp.flexDirection == FlexDirection.ROW_REVERSE) {
+                val dir = comp.style.flexDirection
+                    ?: comp.computedStyle?.flexDirection
+                    ?: comp.bootstrap.flexDirection
+                    ?: FlexDirection.ROW
+                if (dir == FlexDirection.ROW || dir == FlexDirection.ROW_REVERSE) {
                     if (shouldWrapFlexChildren(comp)) {
                         val vis = comp.children.filter { it.isVisible && !it.mountedInTitleBar }
                         val lines = partitionWrappedLines(vis, availW, 6)

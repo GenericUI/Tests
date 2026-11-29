@@ -48,9 +48,10 @@ internal actual object WebTestHostBridge {
     }
 
     private fun invokeHostCall(channel: String, payloadJson: String) {
-        runCatching {
+        try {
             val win: dynamic = js("window")
             win.genericUi.call(channel, payloadJson)
+        } catch (_: Throwable) {
         }
     }
 

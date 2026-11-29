@@ -10,30 +10,27 @@ import com.nexustools.genericui.enums.system.BackendTarget
 import com.nexustools.genericui.tests.JestElectricNativeRegistry
 import com.nexustools.genericui.tests.JestElectricRunner
 import com.nexustools.genericui.web.WebNativeFactory
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
 /**
  * Self-test for the Web DOM runner (`WebJestElectricRunnerNativeImpl` and `WebJestElectricBootstrap`).
  */
-class WebJestElectricRunnerTest {
-
-    @AfterTest
-    fun tearDownWebRunner() {
+@JestSuite
+val webJestElectricRunnerSuite: JestSuiteNode = jestSuite("WebJestElectricRunnerTest") {
+    afterEach {
         JestElectricNativeRegistry.resetToDefault()
         GenericUI.activeFactory = null
     }
 
-    @Test
-    fun testWebRunnerExecutesFragmentSuite() {
+    it("executes FragmentApplication suite on Web DOM runner") {
         val runner = WebJestElectricBootstrap.install()
-        assertEquals(BackendTarget.Web, runner.backendTarget)
-        assertEquals("web-dom", runner.backendName)
-        assertTrue(GenericUI.activeFactory is WebNativeFactory)
+        expect(runner.backendTarget).toBe(BackendTarget.Web)
+        expect(runner.backendName).toBe("web-dom")
+        expect(GenericUI.activeFactory is WebNativeFactory).toBe(true)
 
-        val report = JestElectricRunner.describe(
+        val report = JestElectricRunner.runSuiteAsync(
             suiteName = "Web DOM Runner Verification",
             visualOnWindows = false,
             runnerImpl = runner
@@ -60,6 +57,6 @@ class WebJestElectricRunnerTest {
             }
         }
 
-        assertTrue(report.allPassed)
+        expect(report.allPassed).toBe(true)
     }
 }

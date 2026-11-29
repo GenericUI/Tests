@@ -18,28 +18,24 @@ import com.nexustools.genericui.tests.ScreenshotVerificationHelper
 import com.nexustools.genericui.tests.createPlatformDefaultJestElectricRunner
 import com.nexustools.genericui.windows.Win32NativeWindowHost
 import com.nexustools.genericui.windows.WindowsNativeFactory
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import kotlinx.cinterop.toKString
 import platform.posix.getenv
 import platform.posix.remove
-import kotlinx.cinterop.toKString
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
 
 /**
  * Self-tests for Windows (`WindowsVisualAppRunnerNativeImpl` and `WindowsJestElectricBootstrap`).
  */
-class WindowsVisualRunnerTest {
-
-    @AfterTest
-    fun tearDownWindowsRunner() {
+@JestSuite
+val windowsVisualRunnerSuite: JestSuiteNode = jestSuite("WindowsVisualRunnerTest") {
+    afterEach {
         JestElectricNativeRegistry.resetToDefault()
         GenericUI.activeFactory = null
     }
 
-    @Test
-    fun testWindowsVisualRunnerExecutesFragmentAppSuite() {
+    it("executes FragmentApplication suite on Windows Win32 visual runner") {
         val runner = WindowsJestElectricBootstrap.install(
             visualWindowEnabled = false,
             stepDelayMs = 8L
@@ -105,48 +101,46 @@ class WindowsVisualRunnerTest {
                 val outPath = "$tempDir/genericui_win32_runner_shot.png"
                 try {
                     val saved = appCtrl.takeScreenshotPng(outPath, width = 480, height = 320)
-                    assertEquals(outPath, saved)
+                    expect(saved).toBe(outPath)
                 } finally {
                     remove(outPath)
                 }
             }
         }
 
-        assertTrue(report.allPassed)
+        expect(report.allPassed).toBe(true)
     }
 
-    @Test
-    fun testPlatformDefaultRunnerSelectsWindowsNativeRunner() {
+    it("platform default runner selects WindowsVisualAppRunnerNativeImpl") {
         JestElectricNativeRegistry.resetToDefault()
         val defaultRunner = createPlatformDefaultJestElectricRunner()
-        assertNotEquals(DefaultJestElectricRunnerNativeImpl::class, defaultRunner::class)
-        assertTrue(defaultRunner is WindowsVisualAppRunnerNativeImpl)
-        assertTrue(JestElectricNativeRegistry.current() is WindowsVisualAppRunnerNativeImpl)
-        assertEquals(BackendTarget.Windows, defaultRunner.backendTarget)
-        assertTrue(GenericUI.activeFactory is WindowsNativeFactory)
+        expect(defaultRunner::class).not.toBe(DefaultJestElectricRunnerNativeImpl::class)
+        expect(defaultRunner is WindowsVisualAppRunnerNativeImpl).toBe(true)
+        expect(JestElectricNativeRegistry.current() is WindowsVisualAppRunnerNativeImpl).toBe(true)
+        expect(defaultRunner.backendTarget).toBe(BackendTarget.Windows)
+        expect(GenericUI.activeFactory is WindowsNativeFactory).toBe(true)
     }
 
-    @Test
-    fun testVBlankRegistrationAndVisualOnlyInvalidationAndFrameMetrics() {
+    it("tracks VBlank registration, visual-only invalidation, and Win32 frame metrics") {
         val w = DesktopNativeWidget(backendToolkit = "windows-win32", nativeClassName = "canvas")
         var vblankTicks = 0
         val callback: (Double?) -> Unit = { vblankTicks++ }
         w.attributes["vblankDispatch"] = callback
-        assertTrue(w in DesktopNativeWidget.activeVBlankWidgetsSnapshot())
+        expect(w in DesktopNativeWidget.activeVBlankWidgetsSnapshot()).toBe(true)
 
         val initialSubtreeVer = w.subtreeMutationVersion
         val initialGlobalVer = DesktopNativeWidget.globalNonOverlayMutationVersion
         w.notifyTreeInvalidated(visualOnly = true)
-        assertEquals(initialSubtreeVer, w.subtreeMutationVersion)
-        assertEquals(initialGlobalVer, DesktopNativeWidget.globalNonOverlayMutationVersion)
+        expect(w.subtreeMutationVersion).toBe(initialSubtreeVer)
+        expect(DesktopNativeWidget.globalNonOverlayMutationVersion).toBe(initialGlobalVer)
 
         w.disposed = true
-        assertTrue(w !in DesktopNativeWidget.activeVBlankWidgetsSnapshot())
+        expect(w !in DesktopNativeWidget.activeVBlankWidgetsSnapshot()).toBe(true)
 
         Win32NativeWindowHost.resetFrameMetrics()
         val snap = Win32NativeWindowHost.getFrameMetricsSnapshot()
-        assertEquals(0, snap.totalPaints)
-        assertEquals(0, snap.videoStageOnlyPaints)
-        assertEquals(0, snap.fullWindowPaints)
+        expect(snap.totalPaints).toBe(0)
+        expect(snap.videoStageOnlyPaints).toBe(0)
+        expect(snap.fullWindowPaints).toBe(0)
     }
 }

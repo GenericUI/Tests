@@ -20,42 +20,37 @@ import com.nexustools.genericui.tests.gtk.GtkJestElectricBootstrap
 import com.nexustools.genericui.tests.gtk.GtkJestElectricRunnerNativeImpl
 import com.nexustools.genericui.tests.kde.KdeJestElectricBootstrap
 import com.nexustools.genericui.tests.kde.KdeJestElectricRunnerNativeImpl
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 import kotlinx.cinterop.toKString
 import platform.posix.getenv
 import platform.posix.remove
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 /**
  * Self-tests verifying both GTK4 and KDE Plasma test runners coexisting cleanly in `linuxMain`.
  */
-class LinuxGtkAndKdeRunnerTest {
-
-    @AfterTest
-    fun tearDownLinuxRunners() {
+@JestSuite
+val linuxGtkAndKdeRunnerSuite: JestSuiteNode = jestSuite("LinuxGtkAndKdeRunnerTest") {
+    afterEach {
         JestElectricNativeRegistry.resetToDefault()
         GenericUI.activeFactory = null
     }
 
-    @Test
-    fun testGtkAndKdeRunnersSwitchCleanlyWithoutClassCollision() {
+    it("switches cleanly between GTK4 and KDE runners without class collision") {
         val gtkRunner = GtkJestElectricBootstrap.install()
-        assertEquals(BackendTarget.Gtk, gtkRunner.backendTarget)
-        assertEquals("linux-gtk4", gtkRunner.backendName)
-        assertTrue(GenericUI.activeFactory is GtkNativeFactory)
-        assertSame(gtkRunner, GtkJestElectricBootstrap.installIfEnabled())
+        expect(gtkRunner.backendTarget).toBe(BackendTarget.Gtk)
+        expect(gtkRunner.backendName).toBe("linux-gtk4")
+        expect(GenericUI.activeFactory is GtkNativeFactory).toBe(true)
+        expect(GtkJestElectricBootstrap.installIfEnabled() === gtkRunner).toBe(true)
 
         val kdeRunner = KdeJestElectricBootstrap.install()
-        assertEquals(BackendTarget.Kde, kdeRunner.backendTarget)
-        assertEquals("linux-kde", kdeRunner.backendName)
-        assertTrue(GenericUI.activeFactory is KdeNativeFactory)
-        assertSame(kdeRunner, KdeJestElectricBootstrap.installIfEnabled())
-        assertTrue(JestElectricNativeRegistry.forTarget(BackendTarget.Gtk) is GtkJestElectricRunnerNativeImpl)
-        assertTrue(JestElectricNativeRegistry.forTarget(BackendTarget.Kde) is KdeJestElectricRunnerNativeImpl)
+        expect(kdeRunner.backendTarget).toBe(BackendTarget.Kde)
+        expect(kdeRunner.backendName).toBe("linux-kde")
+        expect(GenericUI.activeFactory is KdeNativeFactory).toBe(true)
+        expect(KdeJestElectricBootstrap.installIfEnabled() === kdeRunner).toBe(true)
+        expect(JestElectricNativeRegistry.forTarget(BackendTarget.Gtk) is GtkJestElectricRunnerNativeImpl).toBe(true)
+        expect(JestElectricNativeRegistry.forTarget(BackendTarget.Kde) is KdeJestElectricRunnerNativeImpl).toBe(true)
 
         val reports = JestElectricRunner.runSuiteAcrossTargets(
             suiteName = "Linux GTK4 + KDE Verification",
@@ -103,26 +98,25 @@ class LinuxGtkAndKdeRunnerTest {
                 val outPath = "$tmpDir/genericui_linux_${activeTarget.id}_shot.png"
                 try {
                     val saved = appCtrl.takeScreenshotPng(outPath, width = 480, height = 320)
-                    assertEquals(outPath, saved)
+                    expect(saved).toBe(outPath)
                 } finally {
                     remove(outPath)
                 }
             }
         }
 
-        assertEquals(2, reports.size)
-        assertTrue(reports.getValue(BackendTarget.Gtk).allPassed)
-        assertTrue(reports.getValue(BackendTarget.Kde).allPassed)
+        expect(reports.size).toBe(2)
+        expect(reports.getValue(BackendTarget.Gtk).allPassed).toBe(true)
+        expect(reports.getValue(BackendTarget.Kde).allPassed).toBe(true)
     }
 
-    @Test
-    fun testPlatformDefaultRunnerSelectsGtkNativeRunner() {
+    it("platform default runner selects GtkJestElectricRunnerNativeImpl") {
         JestElectricNativeRegistry.resetToDefault()
         val defaultRunner = createPlatformDefaultJestElectricRunner()
-        assertNotEquals(DefaultJestElectricRunnerNativeImpl::class, defaultRunner::class)
-        assertTrue(defaultRunner is GtkJestElectricRunnerNativeImpl)
-        assertTrue(JestElectricNativeRegistry.current() is GtkJestElectricRunnerNativeImpl)
-        assertEquals(BackendTarget.Gtk, defaultRunner.backendTarget)
-        assertTrue(GenericUI.activeFactory is GtkNativeFactory)
+        expect(defaultRunner::class).not.toBe(DefaultJestElectricRunnerNativeImpl::class)
+        expect(defaultRunner is GtkJestElectricRunnerNativeImpl).toBe(true)
+        expect(JestElectricNativeRegistry.current() is GtkJestElectricRunnerNativeImpl).toBe(true)
+        expect(defaultRunner.backendTarget).toBe(BackendTarget.Gtk)
+        expect(GenericUI.activeFactory is GtkNativeFactory).toBe(true)
     }
 }

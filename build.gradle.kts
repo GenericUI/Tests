@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
+    id("com.nexustools.knode.jest")
 }
 
 kotlin {
@@ -66,7 +67,7 @@ kotlin {
         val commonMain by getting {
             dependencies {
                 api(project(":common"))
-                api(libs.kotlin.test)
+                api("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
                 implementation(libs.kotlinx.coroutines.core)
             }
         }
@@ -91,8 +92,6 @@ kotlin {
             dependencies {
                 api(project(":jvm"))
                 implementation(libs.kotlinx.coroutinesSwing)
-                api(libs.kotlin.testJunit)
-                api(libs.junit)
             }
         }
 
@@ -143,9 +142,10 @@ kotlin {
             kotlin.srcDir("src/jvmAndAndroidMain/kotlin")
             dependencies {
                 api(project(":jvm"))
-                api(libs.kotlin.testJunit)
-                api(libs.junit)
-                api("org.robolectric:robolectric:4.16.1")
+                api("org.robolectric:robolectric:4.16.1") {
+                    exclude(group = "junit", module = "junit")
+                    exclude(group = "org.junit")
+                }
             }
         }
 
@@ -181,21 +181,18 @@ kotlin {
 
         val commonTest by getting {
             dependencies {
-                implementation(libs.kotlin.test)
             }
         }
 
         val jvmTest by getting {
             dependsOn(commonTest)
             dependencies {
-                implementation(libs.kotlin.testJunit)
             }
         }
 
         val androidHostTest by getting {
             dependsOn(commonTest)
             dependencies {
-                implementation(libs.kotlin.testJunit)
             }
         }
 

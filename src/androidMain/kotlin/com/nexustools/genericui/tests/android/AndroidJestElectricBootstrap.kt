@@ -6,7 +6,7 @@ import org.robolectric.RuntimeEnvironment
 
 /**
  * Bootstrapper that installs [AndroidRobolectricRunnerNativeImpl] into [JestElectricNativeRegistry]
- * for Android test runs powered by [RoboElectricRunner].
+ * for Android test runs powered by [RobolectricJestSandbox].
  */
 object AndroidJestElectricBootstrap {
 
@@ -14,7 +14,12 @@ object AndroidJestElectricBootstrap {
      * Installs and returns a fresh [AndroidRobolectricRunnerNativeImpl].
      */
     fun install(): AndroidRobolectricRunnerNativeImpl {
-        runCatching { RuntimeEnvironment.getApplication() }.getOrNull()?.let { appCtx ->
+        val appCtx = try {
+            RuntimeEnvironment.getApplication()
+        } catch (_: Throwable) {
+            null
+        }
+        if (appCtx != null) {
             AndroidViewHandle.activeContext = appCtx
         }
         val impl = AndroidRobolectricRunnerNativeImpl()

@@ -290,7 +290,10 @@ object JestElectricDataDisplayRenderUtil {
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, ctx.bgCard)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, ctx.borderSubtle, 1)
         if (list.children.isEmpty() && list.totalItemCount > 0) {
-            runCatching { list.refreshLazyViewport() }
+            try {
+                list.refreshLazyViewport()
+            } catch (_: Throwable) {
+            }
         }
         val items = list.children.filter { it.isVisible }
         val rowH = list.estimatedItemExtentPx.roundToInt().coerceIn(28, 56)
@@ -317,7 +320,10 @@ object JestElectricDataDisplayRenderUtil {
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, ctx.bgCard)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, ctx.borderSubtle, 1)
         if (row.children.isEmpty() && row.totalItemCount > 0) {
-            runCatching { row.refreshLazyViewport() }
+            try {
+                row.refreshLazyViewport()
+            } catch (_: Throwable) {
+            }
         }
         val items = row.children.filter { it.isVisible }
         val itemW = row.estimatedItemExtentPx.roundToInt().coerceIn(56, 180)
@@ -341,7 +347,10 @@ object JestElectricDataDisplayRenderUtil {
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, ctx.bgCard)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, ctx.borderSubtle, 1)
         if (grid.children.isEmpty()) {
-            runCatching { grid.refreshLazyViewport() }
+            try {
+                grid.refreshLazyViewport()
+            } catch (_: Throwable) {
+            }
         }
         // Honor adaptive minColumnWidthPx so columns never crush below readable width
         val minColW = (grid.getAttribute("data-min-column-width-px")?.toIntOrNull() ?: 140).coerceAtLeast(48)
@@ -427,7 +436,7 @@ object JestElectricDataDisplayRenderUtil {
             cx - tw / 2,
             cy - 3,
             initials,
-            ctx.resolveBootstrapForeground(avatar.type),
+            ctx.resolveBootstrapForeground(avatar.bootstrap.type),
             1,
             bold = true
         )

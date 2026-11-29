@@ -33,14 +33,15 @@ import java.io.ByteArrayOutputStream
 import java.time.Duration
 
 /**
- * Android Robolectric / JUnit runner implementation of `JestElectricRunnerNativeImpl`,
- * powered by [RoboElectricRunner] to execute tests against real Android `View` hierarchies,
+ * Android Robolectric runner implementation of `JestElectricRunnerNativeImpl`,
+ * powered by [RobolectricJestSandbox] to execute tests against real Android `View` hierarchies,
  * attached `Activity`/`Window` roots, `Bitmap`/`Canvas` rasterization, and the main Android `Looper`.
  */
 class AndroidRobolectricRunnerNativeImpl : MobileSharedRunnerNativeImpl(
     factoryProvider = { AndroidNativeFactory() },
     expectedTarget = BackendTarget.Android
 ) {
+    val usesRobolectricSandbox: Boolean = true
     val usesRoboElectricRunner: Boolean = true
 
     var viewportWidthPx: Int = 1080
@@ -57,16 +58,22 @@ class AndroidRobolectricRunnerNativeImpl : MobileSharedRunnerNativeImpl(
         get() = "android-robolectric"
 
     private fun invokeOptionalProvider(className: String, methodName: String) {
-        runCatching {
+        try {
             val cls = Class.forName(className)
             val instance = cls.getField("INSTANCE").get(null)
             val method = cls.getMethod(methodName)
             method.invoke(instance)
+        } catch (_: Throwable) {
         }
     }
 
     override fun ensureBackendInitialized() {
-        runCatching { RuntimeEnvironment.getApplication() }.getOrNull()?.let { appCtx ->
+        val appCtx = try {
+            RuntimeEnvironment.getApplication()
+        } catch (_: Throwable) {
+            null
+        }
+        if (appCtx != null) {
             if (AndroidViewHandle.activeContext == null) {
                 AndroidViewHandle.activeContext = appCtx
             }
@@ -103,8 +110,12 @@ class AndroidRobolectricRunnerNativeImpl : MobileSharedRunnerNativeImpl(
         viewportWidthPx = widthPx.coerceAtLeast(1)
         viewportHeightPx = heightPx.coerceAtLeast(1)
         val ctx = AndroidViewHandle.activeContext
-            ?: runCatching { RuntimeEnvironment.getApplication() }.getOrNull()?.also {
-                AndroidViewHandle.activeContext = it
+            ?: try {
+                RuntimeEnvironment.getApplication()?.also {
+                    AndroidViewHandle.activeContext = it
+                }
+            } catch (_: Throwable) {
+                null
             }
             ?: return null
         val targetApp = app ?: activeApp ?: return null
@@ -117,9 +128,11 @@ class AndroidRobolectricRunnerNativeImpl : MobileSharedRunnerNativeImpl(
         val view = windowImpl.ensureAndroidView(ctx) ?: return null
 
         val root = hostedRootContainer ?: run {
-            val activityCtrl = hostedActivityController ?: runCatching {
+            val activityCtrl = hostedActivityController ?: try {
                 Robolectric.buildActivity(Activity::class.java).setup()
-            }.getOrNull()?.also { hostedActivityController = it }
+            } catch (_: Throwable) {
+                null
+            }?.also { hostedActivityController = it }
             val hostCtx = activityCtrl?.get() ?: ctx
             FrameLayout(hostCtx).also { container ->
                 hostedRootContainer = container
@@ -147,7 +160,7 @@ class AndroidRobolectricRunnerNativeImpl : MobileSharedRunnerNativeImpl(
 
     /**
      * Captures the real Android View tree rasterization via [View.draw] into a [Bitmap] when running
-     * inside [RoboElectricRunner].
+     * inside [RobolectricJestSandbox].
      */
     fun renderHostedAndroidBitmap(
         widthPx: Int = viewportWidthPx,
@@ -242,13 +255,14 @@ class AndroidRobolectricRunnerNativeImpl : MobileSharedRunnerNativeImpl(
     }
 
     private fun idleAndroidMainLooper(durationMs: Long) {
-        runCatching {
+        try {
             val looper = Looper.getMainLooper()
             val shadow = Shadows.shadowOf(looper)
             if (durationMs > 0L) {
                 shadow.idleFor(Duration.ofMillis(durationMs))
             }
             shadow.idle()
+        } catch (_: Throwable) {
         }
     }
 
@@ -283,8 +297,9 @@ class AndroidRobolectricRunnerNativeImpl : MobileSharedRunnerNativeImpl(
         hostedRootContainer?.removeAllViews()
         hostedRootContainer = null
         hostedWindowView = null
-        runCatching {
+        try {
             hostedActivityController?.pause()?.stop()?.destroy()
+        } catch (_: Throwable) {
         }
         hostedActivityController = null
         super.closeVisualWindow()

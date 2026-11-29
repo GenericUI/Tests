@@ -15,6 +15,7 @@ import com.nexustools.genericui.enums.bootstrap.TextAlignment
 import com.nexustools.genericui.enums.bootstrap.TextOverflow
 import com.nexustools.genericui.enums.bootstrap.TextTransform
 import com.nexustools.genericui.enums.css.CssFontStyle
+import com.nexustools.genericui.enums.css.CssGenericFontFamily
 import com.nexustools.genericui.enums.css.CssTextDecoration
 import com.nexustools.genericui.enums.css.CssWhiteSpace
 import com.nexustools.genericui.enums.css.CssWordBreak
@@ -97,8 +98,8 @@ object JestElectricTextRenderUtil {
         val bh = h.coerceIn(16, 24)
         val by = y + (h - bh) / 2
 
-        val bgType = comp.backgroundType?.takeIf { it != BootstrapType.NONE }
-            ?: comp.type.takeIf { it != BootstrapType.NONE }
+        val bgType = comp.bootstrap.backgroundType?.takeIf { it != BootstrapType.NONE }
+            ?: comp.bootstrap.type?.takeIf { it != BootstrapType.NONE }
         val bg = when {
             ctx.allowsFullComponentStyleOnContainer(comp) && comp.style.backgroundColor != null ->
                 comp.style.backgroundColor!!
@@ -172,7 +173,7 @@ object JestElectricTextRenderUtil {
         h: Int,
         comp: Blockquote
     ) {
-        val barColor = comp.textColorType?.takeIf { it != BootstrapType.NONE }?.let { ctx.resolveBootstrapColor(it) }
+        val barColor = comp.bootstrap.textColorType?.takeIf { it != BootstrapType.NONE }?.let { ctx.resolveBootstrapColor(it) }
             ?: ctx.accent
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x + 2, y + 2, 3, (h - 4).coerceAtLeast(4), barColor)
         val fg = resolveTextColor(ctx, comp, ctx.textPrimary)
@@ -420,7 +421,7 @@ object JestElectricTextRenderUtil {
         if (!comp.isEnabled) return ctx.textMuted
         comp.style.color?.let { return it }
         comp.computedStyle?.textColor?.let { return it }
-        val textType = comp.textColorType ?: comp.bootstrap.textColorType
+        val textType = comp.bootstrap.textColorType
         if (textType != null && textType != BootstrapType.NONE) {
             return ctx.resolveBootstrapColor(textType)
         }
@@ -428,7 +429,7 @@ object JestElectricTextRenderUtil {
     }
 
     fun resolveScale(comp: AbstractComponent, defaultScale: Int = 1): Int {
-        val stylePx = comp.style.fontSize?.resolvePx() ?: comp.computedStyle?.fontSizePx
+        val stylePx = comp.style.fontSize?.resolvePx() ?: comp.computedStyle?.fontSize?.resolvePx()
         if (stylePx != null) {
             return if (stylePx >= 22f) 2 else 1
         }
@@ -445,7 +446,7 @@ object JestElectricTextRenderUtil {
     fun resolveBold(comp: AbstractComponent, defaultBold: Boolean = false): Boolean {
         val numeric = comp.style.fontWeightNumeric ?: comp.computedStyle?.fontWeightNumeric
         if (numeric != null) return numeric >= 600
-        val weight = comp.style.fontWeight ?: comp.bootstrap.fontWeight ?: comp.fontWeight
+        val weight = comp.style.fontWeight ?: comp.computedStyle?.fontWeight ?: comp.bootstrap.fontWeight
         if (weight != null) {
             return weight == FontWeight.SEMIBOLD || weight == FontWeight.BOLD || weight == FontWeight.BOLDER
         }
@@ -459,8 +460,11 @@ object JestElectricTextRenderUtil {
 
     fun resolveLetterSpacingPx(comp: AbstractComponent): Int {
         val px = comp.style.letterSpacing?.resolvePx() ?: comp.computedStyle?.letterSpacing?.resolvePx()
-        val fontBonus = if (comp.style.fontFamily?.toCssString()?.contains("monospace", ignoreCase = true) == true ||
-            comp.computedStyle?.fontFamily?.contains("monospace", ignoreCase = true) == true
+        val font = comp.style.fontFamily ?: comp.computedStyle?.fontFamily
+        val fontBonus = if (font != null && (
+                font.genericFamily == CssGenericFontFamily.MONOSPACE ||
+                    font.resolvedPrimaryName()?.contains("monospace", ignoreCase = true) == true
+                )
         ) {
             1
         } else {
@@ -482,7 +486,6 @@ object JestElectricTextRenderUtil {
         val transform = comp.style.textTransform
             ?: comp.computedStyle?.textTransform
             ?: comp.bootstrap.textTransform
-            ?: comp.textTransform
             ?: TextTransform.NONE
         return when (transform) {
             TextTransform.NONE -> raw
@@ -496,9 +499,8 @@ object JestElectricTextRenderUtil {
 
     fun resolveAlignedX(x: Int, w: Int, textW: Int, comp: AbstractComponent, pad: Int = 2): Int {
         val align = comp.style.textAlign
+            ?: comp.computedStyle?.textAlign
             ?: comp.bootstrap.textAlignment
-            ?: comp.textAlignment
-            ?: comp.computedStyle?.textAlign?.let { TextAlignment.fromCssClass("text-$it") }
             ?: TextAlignment.START
         return when (align) {
             TextAlignment.CENTER -> (x + (w - textW) / 2).coerceAtLeast(x + pad)
@@ -512,8 +514,7 @@ object JestElectricTextRenderUtil {
             ?: comp.computedStyle?.textOverflow
             ?: comp.bootstrap.textOverflow
         if (overflow == TextOverflow.NOWRAP || overflow == TextOverflow.ELLIPSIS) return true
-        val ws = comp.style.whiteSpace
-            ?: comp.computedStyle?.whiteSpace?.let { CssWhiteSpace.fromCss(it) }
+        val ws = comp.style.whiteSpace ?: comp.computedStyle?.whiteSpace
         if (ws == CssWhiteSpace.NOWRAP) return true
         val wb = comp.style.wordBreak ?: comp.computedStyle?.wordBreak
         return wb == CssWordBreak.KEEP_ALL

@@ -15,12 +15,11 @@ import com.nexustools.genericui.enums.system.BackendTarget
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.codec.LibJpegCodec
 import com.nexustools.genericui.image.codec.LibPngCodec
-import com.nexustools.genericui.io.FileSystem
 import com.nexustools.genericui.threading.GenericUiThreading
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlin.coroutines.startCoroutine
+import com.nexustools.knode.KNode
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.model.KNodeFsMkdirOptions
+import com.nexustools.knode.runtime.KNodeProcess
 
 /**
  * Cross-platform default implementation of [JestElectricRunnerNativeImpl].
@@ -36,21 +35,14 @@ open class DefaultJestElectricRunnerNativeImpl : JestElectricRunnerNativeImpl {
         var hostCreateDirectoriesHook: ((String) -> Boolean)? = null
         var hostWriteBytesHook: ((String, ByteArray) -> Boolean)? = null
 
-        private fun <T> runSync(block: suspend () -> T): T? {
-            var out: T? = null
-            block.startCoroutine(object : Continuation<T> {
-                override val context: CoroutineContext = EmptyCoroutineContext
-                override fun resumeWith(result: Result<T>) {
-                    out = result.getOrNull()
-                }
-            })
-            return out
-        }
-
         private fun checkPathExists(path: String): Boolean {
             if (JestScreenshotHostIo.pathExists(path)) return true
             hostFileOrDirExistsChecker?.invoke(path)?.let { if (it) return true }
-            return runSync { FileSystem.exists(path) } == true
+            return try {
+                KNode.fs.existsSync(path)
+            } catch (_: Throwable) {
+                false
+            }
         }
 
         private fun resolveCurrentWorkingDirectory(): String {
@@ -59,10 +51,13 @@ open class DefaultJestElectricRunnerNativeImpl : JestElectricRunnerNativeImpl {
             if (hostCwd.isNotBlank() && hostCwd != ".") {
                 return hostCwd
             }
-            val statDot = runSync { FileSystem.stat(".") }
-            val p = statDot?.path
-            if (!p.isNullOrBlank() && p != ".") {
-                return p
+            val knodeCwd = try {
+                KNodeProcess.cwd()
+            } catch (_: Throwable) {
+                null
+            }
+            if (!knodeCwd.isNullOrBlank() && knodeCwd != ".") {
+                return knodeCwd
             }
             return "."
         }
@@ -202,9 +197,9 @@ open class DefaultJestElectricRunnerNativeImpl : JestElectricRunnerNativeImpl {
     }
 
     protected fun isPointerEventsNoneForComponent(component: AbstractComponent): Boolean =
-        component.style.getPointerEvents() == CssPointerEvents.NONE ||
+        component.style.pointerEvents == CssPointerEvents.NONE ||
             component.computedStyle?.pointerEventsEnabled == false ||
-            component.getBootstrap().getPointerEvents() == BootstrapPointerEvents.NONE ||
+            component.bootstrap.pointerEvents == BootstrapPointerEvents.NONE ||
             component.getAttribute("pointer-events")?.equals("none", ignoreCase = true) == true ||
             component.getAttribute("layerPassThrough")?.equals("true", ignoreCase = true) == true ||
             component.hasClass("gui-layer-pass-through")
@@ -334,11 +329,23 @@ open class DefaultJestElectricRunnerNativeImpl : JestElectricRunnerNativeImpl {
         if (parentDir.isNotEmpty()) {
             JestScreenshotHostIo.mkdirs(parentDir)
             hostCreateDirectoriesHook?.invoke(parentDir)
-            runSync { FileSystem.mkdir(parentDir, recursive = true) }
+            try {
+                KNode.fs.mkdirSync(parentDir, KNodeFsMkdirOptions(recursive = true))
+            } catch (_: Throwable) {
+            }
         }
         val wroteViaHostIo = JestScreenshotHostIo.writeBytes(resolvedPath, bytes)
         val wroteViaHost = if (!wroteViaHostIo) hostWriteBytesHook?.invoke(resolvedPath, bytes) == true else true
-        val wroteViaFs = if (!wroteViaHost) runSync { FileSystem.writeFile(resolvedPath, bytes) } == true else true
-        return if (wroteViaHostIo || wroteViaHost || wroteViaFs) resolvedPath else null
+        val wroteViaKNode = if (!wroteViaHost) {
+            try {
+                KNode.fs.writeFileSync(resolvedPath, KNodeBuffer.from(bytes))
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        } else {
+            true
+        }
+        return if (wroteViaHostIo || wroteViaHost || wroteViaKNode) resolvedPath else null
     }
 }

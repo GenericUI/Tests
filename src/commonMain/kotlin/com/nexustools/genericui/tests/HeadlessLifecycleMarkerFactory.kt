@@ -57,8 +57,6 @@ internal object HeadlessLifecycleMarkerFactory : NativeFactory {
     override val backendTarget: com.nexustools.genericui.enums.system.BackendTarget =
         com.nexustools.genericui.enums.system.BackendTarget.Windows
     override val backendName: String = "headless-marker"
-    override fun supportsTcp(): Boolean = true
-    override fun supportsUdp(): Boolean = true
     private fun unsupported(): Nothing = throw UnsupportedOperationException("Headless marker factory")
     override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
     override fun createWindow(): WindowNativeImpl<*> = unsupported()

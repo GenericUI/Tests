@@ -74,11 +74,12 @@ class SwingJUnitRunnerNativeImpl(
         val currentApp = activeApp
         super.closeVisualWindow()
         (currentApp?.mainWindow?.nativeImpl as? SwingWindowImpl)?.let { winImpl ->
-            runCatching {
+            try {
                 runOnEdtAndWait {
                     winImpl.jFrame?.isVisible = false
                     winImpl.jFrame?.dispose()
                 }
+            } catch (_: Throwable) {
             }
         }
     }

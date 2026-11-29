@@ -15,30 +15,26 @@ import com.nexustools.genericui.tests.JestElectricNativeRegistry
 import com.nexustools.genericui.tests.JestElectricRunner
 import com.nexustools.genericui.tests.ScreenshotVerificationHelper
 import com.nexustools.genericui.tests.createPlatformDefaultJestElectricRunner
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 import platform.posix.remove
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
 
 /**
  * Self-test for the macOS AppKit runner (`MacosJestElectricRunnerNativeImpl` and `MacosJestElectricBootstrap`).
  */
-class MacosRunnerTest {
-
-    @AfterTest
-    fun tearDownMacosRunner() {
+@JestSuite
+val macosRunnerSuite: JestSuiteNode = jestSuite("MacosRunnerTest") {
+    afterEach {
         JestElectricNativeRegistry.resetToDefault()
         GenericUI.activeFactory = null
     }
 
-    @Test
-    fun testMacosRunnerExecutesHeadlessFragmentSuite() {
+    it("executes headless FragmentApplication suite and captures AppKit PNG screenshots") {
         val runner = MacosJestElectricBootstrap.install(visualWindowEnabled = false, stepDelayMs = 8L)
-        assertEquals(BackendTarget.MacOS, runner.backendTarget)
-        assertEquals("macos-appkit", runner.backendName)
-        assertTrue(GenericUI.activeFactory is MacosNativeFactory)
+        expect(runner.backendTarget).toBe(BackendTarget.MacOS)
+        expect(runner.backendName).toBe("macos-appkit")
+        expect(GenericUI.activeFactory is MacosNativeFactory).toBe(true)
 
         val report = JestElectricRunner.describe(
             suiteName = "macOS AppKit Runner Verification",
@@ -83,24 +79,23 @@ class MacosRunnerTest {
                 val outPath = "/tmp/genericui_macos_runner_shot.png"
                 try {
                     val saved = appCtrl.takeScreenshotPng(outPath, width = 480, height = 320)
-                    assertEquals(outPath, saved)
+                    expect(saved).toBe(outPath)
                 } finally {
                     remove(outPath)
                 }
             }
         }
 
-        assertTrue(report.allPassed)
+        expect(report.allPassed).toBe(true)
     }
 
-    @Test
-    fun testPlatformDefaultRunnerSelectsMacosNativeRunner() {
+    it("platform default runner selects MacosJestElectricRunnerNativeImpl") {
         JestElectricNativeRegistry.resetToDefault()
         val defaultRunner = createPlatformDefaultJestElectricRunner()
-        assertNotEquals(DefaultJestElectricRunnerNativeImpl::class, defaultRunner::class)
-        assertTrue(defaultRunner is MacosJestElectricRunnerNativeImpl)
-        assertTrue(JestElectricNativeRegistry.current() is MacosJestElectricRunnerNativeImpl)
-        assertEquals(BackendTarget.MacOS, defaultRunner.backendTarget)
-        assertTrue(GenericUI.activeFactory is MacosNativeFactory)
+        expect(defaultRunner::class).not.toBe(DefaultJestElectricRunnerNativeImpl::class)
+        expect(defaultRunner is MacosJestElectricRunnerNativeImpl).toBe(true)
+        expect(JestElectricNativeRegistry.current() is MacosJestElectricRunnerNativeImpl).toBe(true)
+        expect(defaultRunner.backendTarget).toBe(BackendTarget.MacOS)
+        expect(GenericUI.activeFactory is MacosNativeFactory).toBe(true)
     }
 }
