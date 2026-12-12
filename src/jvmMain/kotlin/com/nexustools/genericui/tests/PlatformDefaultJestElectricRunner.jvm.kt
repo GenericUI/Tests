@@ -1,6 +1,6 @@
 package com.nexustools.genericui.tests
 
-import com.nexustools.genericui.tests.swing.SwingJUnitRunnerNativeImpl
+import com.nexustools.genericui.tests.swing.SwingJestElectricRunnerNativeImpl
 
 internal actual fun createPlatformDefaultJestElectricRunner(): JestElectricRunnerNativeImpl =
-    SwingJUnitRunnerNativeImpl(headless = true).also { it.ensureBackendInitialized() }
+    SwingJestElectricRunnerNativeImpl(headless = true).also { it.ensureBackendInitialized() }

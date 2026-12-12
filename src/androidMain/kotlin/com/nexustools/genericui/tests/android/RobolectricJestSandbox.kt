@@ -12,6 +12,7 @@ import com.nexustools.knode.jest.runner.JestRunConfig
 import com.nexustools.knode.jest.runner.JestRunnerEngine
 import java.util.Properties
 import java.util.function.Function
+import java.util.function.Supplier
 import kotlin.reflect.KClass
 import org.robolectric.android.AndroidSdkShadowMatcher
 import org.robolectric.annotation.Config
@@ -26,6 +27,7 @@ import org.robolectric.internal.bytecode.InstrumentationConfiguration
 import org.robolectric.internal.bytecode.Interceptors
 import org.robolectric.internal.bytecode.ShadowProviders
 import org.robolectric.manifest.AndroidManifest
+import org.robolectric.pluginapi.MethodHandleDecorator
 import org.robolectric.pluginapi.SdkPicker
 import org.robolectric.pluginapi.config.ConfigurationStrategy
 import org.robolectric.pluginapi.config.GlobalConfigProvider
@@ -36,8 +38,8 @@ import org.robolectric.util.inject.Injector
  * Pure JUnit-free Robolectric runtime orchestrator built directly atop Robolectric's
  * [SandboxManager], [AndroidSandbox], and [org.robolectric.android.internal.AndroidTestEnvironment].
  *
- * Replaces the legacy JUnit 4 `RobolectricTestRunner` / `BlockJUnit4ClassRunner` wrapper while
- * preserving full Android view/Looper/Bitmap/SQLite shadow instrumentation inside `knode:jest`.
+ * Replaces legacy JUnit 4 Robolectric test runners while preserving full Android
+ * `View`/`Looper`/`Bitmap`/SQLite shadow instrumentation inside `knode:jest`.
  */
 object RobolectricJestSandbox {
 
@@ -63,67 +65,98 @@ object RobolectricJestSandbox {
     }
 
     /**
-     * Builds a top-level `knode:jest` [JestSuiteNode] whose tests and lifecycle hooks are loaded
-     * and executed directly inside Robolectric's instrumented [AndroidSandbox].
+     * Returns `true` when code is already executing inside a Robolectric [AndroidSandbox]
+     * (`SandboxClassLoader`), such as a run launched via [RoboElectricBootstrapMain].
+     */
+    internal fun isInsideSandbox(): Boolean {
+        val ownCl = RobolectricJestSandbox::class.java.classLoader?.javaClass?.name.orEmpty()
+        val ctxCl = Thread.currentThread().contextClassLoader?.javaClass?.name.orEmpty()
+        return ownCl.contains("SandboxClassLoader") || ctxCl.contains("SandboxClassLoader")
+    }
+
+    /**
+     * Builds a top-level `knode:jest` [JestSuiteNode] from a [Supplier] class name whose tests
+     * and lifecycle hooks run directly inside Robolectric's instrumented [AndroidSandbox].
      */
     fun suite(
         name: String,
-        suiteClass: KClass<out RobolectricJestSuite>,
+        providerClassName: String,
         config: RobolectricSandboxConfig = RobolectricSandboxConfig(),
         perTestTimeoutMs: Long = 30_000L,
         filePath: String? = null
     ): JestSuiteNode = createSandboxedSuiteNode(
         name = name,
-        suiteClassName = suiteClass.java.name,
+        providerClassName = providerClassName,
         config = config,
         perTestTimeoutMs = perTestTimeoutMs,
         filePath = filePath
     )
 
     /**
-     * Overload accepting an inline [RobolectricJestSuite] instance/object literal (`object : RobolectricJestSuite() { ... }`),
-     * reloading its concrete class inside Robolectric's [AndroidSandbox].
+     * Convenience overload accepting [sdk] directly for suites specifying only an SDK level.
      */
     fun suite(
         name: String,
-        body: RobolectricJestSuite,
+        providerClassName: String,
+        sdk: Int,
+        perTestTimeoutMs: Long = 30_000L,
+        filePath: String? = null
+    ): JestSuiteNode = createSandboxedSuiteNode(
+        name = name,
+        providerClassName = providerClassName,
+        config = RobolectricSandboxConfig(sdk = sdk),
+        perTestTimeoutMs = perTestTimeoutMs,
+        filePath = filePath
+    )
+
+    /**
+     * Builds a top-level `knode:jest` [JestSuiteNode] from a [Supplier] [KClass] whose tests
+     * and lifecycle hooks run directly inside Robolectric's instrumented [AndroidSandbox].
+     */
+    fun suite(
+        name: String,
+        providerClass: KClass<out Supplier<JestSuiteNode>>,
         config: RobolectricSandboxConfig = RobolectricSandboxConfig(),
         perTestTimeoutMs: Long = 30_000L,
         filePath: String? = null
     ): JestSuiteNode = createSandboxedSuiteNode(
         name = name,
-        suiteClassName = body::class.java.name,
+        providerClassName = providerClass.java.name,
         config = config,
         perTestTimeoutMs = perTestTimeoutMs,
         filePath = filePath
     )
 
     /**
-     * Executes a [RobolectricJestSuite] synchronously through `knode:jest`'s [JestRunnerEngine]
+     * Executes a [Supplier]-backed suite synchronously through `knode:jest`'s [JestRunnerEngine]
      * inside Robolectric's instrumented [AndroidSandbox].
      */
     fun runSuite(
         name: String,
-        suiteClass: KClass<out RobolectricJestSuite>,
+        providerClassName: String,
         config: RobolectricSandboxConfig = RobolectricSandboxConfig(),
         throwOnFailure: Boolean = true,
         perTestTimeoutMs: Long = 30_000L
     ): JestSuiteReport = runNodeSync(
         name = name,
-        node = suite(name, suiteClass, config, perTestTimeoutMs),
+        node = suite(name, providerClassName, config, perTestTimeoutMs),
         throwOnFailure = throwOnFailure,
         perTestTimeoutMs = perTestTimeoutMs
     )
 
+    /**
+     * Executes a [Supplier]-backed suite synchronously through `knode:jest`'s [JestRunnerEngine]
+     * inside Robolectric's instrumented [AndroidSandbox].
+     */
     fun runSuite(
         name: String,
-        body: RobolectricJestSuite,
+        providerClass: KClass<out Supplier<JestSuiteNode>>,
         config: RobolectricSandboxConfig = RobolectricSandboxConfig(),
         throwOnFailure: Boolean = true,
         perTestTimeoutMs: Long = 30_000L
     ): JestSuiteReport = runNodeSync(
         name = name,
-        node = suite(name, body, config, perTestTimeoutMs),
+        node = suite(name, providerClass, config, perTestTimeoutMs),
         throwOnFailure = throwOnFailure,
         perTestTimeoutMs = perTestTimeoutMs
     )
@@ -158,11 +191,31 @@ object RobolectricJestSandbox {
     @Suppress("UNCHECKED_CAST")
     private fun createSandboxedSuiteNode(
         name: String,
-        suiteClassName: String,
+        providerClassName: String,
         config: RobolectricSandboxConfig,
         perTestTimeoutMs: Long,
         filePath: String?
     ): JestSuiteNode {
+        if (isInsideSandbox()) {
+            val cls = Class.forName(providerClassName, true, RobolectricJestSandbox::class.java.classLoader)
+            val ctor = cls.getDeclaredConstructor().apply { isAccessible = true }
+            val instance = ctor.newInstance()
+            val built: JestSuiteNode = when (instance) {
+                is Supplier<*> -> instance.get() as JestSuiteNode
+                is JestSuiteNode -> instance
+                is Function0<*> -> instance.invoke() as JestSuiteNode
+                else -> error(
+                    "Suite provider '$providerClassName' must implement Supplier<JestSuiteNode>, " +
+                        "Function0<JestSuiteNode>, or extend JestSuiteNode."
+                )
+            }
+            if (built.defaultTimeoutMs == null) {
+                built.defaultTimeoutMs = perTestTimeoutMs
+            }
+            RoboElectricJestEnvironment.attachWarmSandboxHooks(built, perTestTimeoutMs, config)
+            return built
+        }
+
         var activePrepared = prepareEnvironment(config)
         val executorClass = activePrepared.sandbox.bootstrappedClass<Function<Array<Any?>, Any?>>(
             RobolectricSandboxedSuiteExecutor::class.java
@@ -176,7 +229,7 @@ object RobolectricJestSandbox {
                 activePrepared.configuration,
                 activePrepared.manifest,
                 name,
-                suiteClassName,
+                providerClassName,
                 perTestTimeoutMs
             )
         ) as List<Map<String, Any?>>
@@ -204,7 +257,7 @@ object RobolectricJestSandbox {
                             fresh.configuration,
                             fresh.manifest,
                             name,
-                            suiteClassName,
+                            providerClassName,
                             perTestTimeoutMs
                         )
                     )
@@ -323,14 +376,14 @@ object RobolectricJestSandbox {
             }
         }
 
-    private fun retainEnvironment(config: RobolectricSandboxConfig, env: PreparedEnvironment) {
+    internal fun retainEnvironment(config: RobolectricSandboxConfig, env: PreparedEnvironment) {
         synchronized(cacheLock) {
             sandboxCache[config] = env
             envRefCounts[env] = (envRefCounts[env] ?: 0) + 1
         }
     }
 
-    private fun releaseEnvironment(config: RobolectricSandboxConfig, env: PreparedEnvironment) {
+    internal fun releaseEnvironment(config: RobolectricSandboxConfig, env: PreparedEnvironment) {
         val shouldShutdown = synchronized(cacheLock) {
             val next = (envRefCounts[env] ?: 1) - 1
             if (next <= 0) {
@@ -380,6 +433,7 @@ object RobolectricJestSandbox {
         val androidConfigurer = injector.getInstance(AndroidConfigurer::class.java)
         val shadowProviders = injector.getInstance(ShadowProviders::class.java)
         val classHandlerBuilder = injector.getInstance(ClassHandlerBuilder::class.java)
+        val methodHandleDecorators = injector.getInstance(Array<MethodHandleDecorator>::class.java).toList()
 
         val configuration = configurationStrategy.getConfig(
             SandboxHostTarget::class.java,
@@ -405,6 +459,13 @@ object RobolectricJestSandbox {
 
         val interceptors = Interceptors(AndroidInterceptors.all())
         val instrBuilder = InstrumentationConfiguration.newBuilder()
+        instrBuilder.doNotAcquirePackage("org.jacoco")
+        instrBuilder.doNotInstrumentPackage("org.jacoco")
+        for (pkg in RobolectricSandboxConfig.DEFAULT_DO_NOT_ACQUIRE_PACKAGES) {
+            if (pkg.isNotBlank()) {
+                instrBuilder.doNotAcquirePackage(pkg.trim())
+            }
+        }
         val sysNotAcquire = System.getProperty("org.robolectric.packagesToNotAcquire", "").orEmpty()
         for (pkg in sysNotAcquire.split(',')) {
             if (pkg.isNotBlank()) {
@@ -444,7 +505,8 @@ object RobolectricJestSandbox {
         val classHandler = classHandlerBuilder.build(
             shadowMap,
             AndroidSdkShadowMatcher(sdk.apiLevel),
-            interceptors
+            interceptors,
+            methodHandleDecorators
         )
         sandbox.configure(classHandler, interceptors)
 

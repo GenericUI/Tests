@@ -12,9 +12,12 @@ import com.nexustools.genericui.core.UiTimerScheduler
 import com.nexustools.genericui.enums.bootstrap.BootstrapPointerEvents
 import com.nexustools.genericui.enums.css.CssPointerEvents
 import com.nexustools.genericui.enums.system.BackendTarget
+import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.codec.LibJpegCodec
 import com.nexustools.genericui.image.codec.LibPngCodec
+import com.nexustools.genericui.style.theme.SystemThemeDetector
 import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.knode.KNode
 import com.nexustools.knode.buffer.KNodeBuffer
@@ -275,6 +278,26 @@ open class DefaultJestElectricRunnerNativeImpl : JestElectricRunnerNativeImpl {
     override fun closeVisualWindow() {
         activeApp?.mainWindow?.close()
         activeApp = null
+    }
+
+    override fun configureDisplay(
+        widthPx: Int,
+        heightPx: Int,
+        densityDpi: Int,
+        darkMode: Boolean?
+    ) {
+        val targetW = widthPx.coerceAtLeast(1)
+        val targetH = heightPx.coerceAtLeast(1)
+        val targetApp = activeApp ?: Application.current
+        targetApp?.mainWindow?.setWindowSize(Size(targetW, targetH))
+        if (darkMode != null) {
+            val mode = if (darkMode) ThemeMode.DARK else ThemeMode.LIGHT
+            SystemThemeDetector.overrideDetectedTheme = mode
+            SystemThemeDetector.fallbackSystemTheme = mode
+            targetApp?.setThemeMode(mode)
+            SystemThemeDetector.notifySystemThemeChanged(mode)
+        }
+        pumpUiEvents(0L)
     }
 
     override fun captureScreenshot(

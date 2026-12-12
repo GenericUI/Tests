@@ -6,12 +6,13 @@ import org.robolectric.annotation.ResourcesMode
 import org.robolectric.annotation.SQLiteMode
 
 /**
- * Immutable configuration for a JUnit-free [RobolectricJestSandbox] execution environment.
+ * Immutable configuration for a JUnit-free [RobolectricJestSandbox] / [RoboElectricRunner]
+ * execution environment.
  */
 data class RobolectricSandboxConfig(
-    val sdk: Int = 35,
+    val sdk: Int = 37,
     val doNotAcquireClasses: Set<String> = emptySet(),
-    val doNotAcquirePackages: Set<String> = emptySet(),
+    val doNotAcquirePackages: Set<String> = DEFAULT_DO_NOT_ACQUIRE_PACKAGES,
     val instrumentedPackages: Set<String> = emptySet(),
     val resourcesMode: ResourcesMode.Mode = ResourcesMode.Mode.BINARY,
     val looperMode: LooperMode.Mode = LooperMode.Mode.PAUSED,
@@ -19,4 +20,13 @@ data class RobolectricSandboxConfig(
     val graphicsMode: GraphicsMode.Mode = GraphicsMode.Mode.NATIVE,
     val manifestPath: String? = null,
     val qualifiers: String? = null
-)
+) {
+    companion object {
+        val DEFAULT_DO_NOT_ACQUIRE_PACKAGES: Set<String> = setOf(
+            "org.jacoco",
+            "javax.xml",
+            "org.w3c",
+            "org.xml"
+        )
+    }
+}

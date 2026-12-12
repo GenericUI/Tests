@@ -44,7 +44,7 @@ class RoboFragmentController<F : Fragment>(
             create()
         }
         if (fragment.state == FragmentState.CREATED || fragment.state == FragmentState.STOPPED) {
-            fragment.onStart()
+            hostContainer.startActiveFragment()
         }
         return this
     }
@@ -67,7 +67,7 @@ class RoboFragmentController<F : Fragment>(
 
     fun pause(): RoboFragmentController<F> {
         if (fragment.state == FragmentState.RESUMED) {
-            fragment.onPause()
+            hostContainer.pauseActiveFragment()
         }
         return this
     }

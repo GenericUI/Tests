@@ -3,6 +3,7 @@ package com.nexustools.genericui.tests
 import com.nexustools.genericui.component.fragment.Fragment
 import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.core.AbstractComponent
+import com.nexustools.genericui.enums.system.BackendTarget
 import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.event.PopupMouseCaptureManager
 import com.nexustools.knode.jest.dsl.JestTestContext
@@ -40,6 +41,32 @@ class JestTestScope(
 
     val expectMatchers: ExpectFactory
         get() = expectFactory
+
+    /**
+     * `true` when executing on the Android `RoboElectricRunner` backend.
+     */
+    val isAndroidRoboElectric: Boolean
+        get() = runnerImpl.backendTarget == BackendTarget.Android && runnerImpl.roboElectricPlatformBridge != null
+
+    /**
+     * Cross-platform bridge to Android Robolectric controls when running under `RoboElectricRunner`,
+     * or `null` on non-Android backends.
+     */
+    val roboElectricBridge: RoboElectricPlatformBridge?
+        get() = runnerImpl.roboElectricPlatformBridge
+
+    /**
+     * Configures the active platform display/viewport dimensions, pixel density, and optional
+     * dark/light appearance mode for the current test.
+     */
+    fun configurePlatformDisplay(
+        widthPx: Int,
+        heightPx: Int,
+        densityDpi: Int = 160,
+        darkMode: Boolean? = null
+    ) {
+        runnerImpl.configureDisplay(widthPx, heightPx, densityDpi, darkMode)
+    }
 
     /**
      * Creates a Jest-style value expectation backed by `knode:jest` (`expect(value).toBe(...)`,

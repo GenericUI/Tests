@@ -106,6 +106,10 @@ object JestElectricRunner {
         suiteNode.addHook(
             JestLifecycleHook(JestLifecyclePhase.AFTER_EACH, perTestTimeoutMs) {
                 JestTestScope.cleanupActiveContextScope()
+                try {
+                    activeRunner?.resetPerTestState()
+                } catch (_: Throwable) {
+                }
             }
         )
         suiteNode.addHook(
@@ -171,6 +175,7 @@ object JestElectricRunner {
         activateRegistry: Boolean = false,
         block: JestSuiteScope.() -> Unit
     ): JestSuiteReport {
+        val preRunnerFactory = GenericUI.activeFactory
         val effectiveRunner = runnerImpl ?: JestElectricNativeRegistry.current()
         val rootScope = JestSuiteScope(
             suitePath = suiteName,
@@ -188,7 +193,9 @@ object JestElectricRunner {
         val env = GenericUiJestEnvironment(
             runnerImpl = effectiveRunner,
             visualOnWindows = visualOnWindows,
-            activateRegistry = activateRegistry
+            activateRegistry = activateRegistry,
+            initialSavedFactory = preRunnerFactory,
+            hasInitialSavedFactory = true
         )
         val engine = JestRunnerEngine(
             config = config,

@@ -69,7 +69,7 @@ class JestSuiteScope(
 
     fun test(
         name: String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.() -> Unit
     ) {
         registerTest(name, timeoutMs, JestTestModifier.NORMAL, concurrent = false, block = block)
@@ -77,7 +77,7 @@ class JestSuiteScope(
 
     fun it(
         name: String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.() -> Unit
     ) {
         test(name, timeoutMs, block)
@@ -85,7 +85,7 @@ class JestSuiteScope(
 
     fun fit(
         name: String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.() -> Unit
     ) {
         registerTest(name, timeoutMs, JestTestModifier.ONLY, concurrent = false, block = block)
@@ -93,7 +93,7 @@ class JestSuiteScope(
 
     fun itOnly(
         name: String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.() -> Unit
     ) {
         fit(name, timeoutMs, block)
@@ -101,7 +101,7 @@ class JestSuiteScope(
 
     fun xit(
         name: String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.() -> Unit = {}
     ) {
         registerTest(name, timeoutMs, JestTestModifier.SKIP, concurrent = false, block = block)
@@ -109,7 +109,7 @@ class JestSuiteScope(
 
     fun itSkip(
         name: String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.() -> Unit = {}
     ) {
         xit(name, timeoutMs, block)
@@ -120,7 +120,7 @@ class JestSuiteScope(
             JestTestCase(
                 name = name,
                 ancestors = suiteNode.ancestors(),
-                timeoutMs = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+                timeoutMs = 5000L,
                 retries = suiteNode.resolveRetryTimes(),
                 modifier = JestTestModifier.TODO,
                 concurrent = false,
@@ -132,7 +132,7 @@ class JestSuiteScope(
 
     fun itConcurrent(
         name: String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.() -> Unit
     ) {
         registerTest(name, timeoutMs, JestTestModifier.NORMAL, concurrent = true, block = block)
@@ -140,7 +140,7 @@ class JestSuiteScope(
 
     fun itFailing(
         name: String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.() -> Unit
     ) {
         registerTest(name, timeoutMs, JestTestModifier.NORMAL, concurrent = false) {
@@ -159,7 +159,7 @@ class JestSuiteScope(
     fun <T> itEach(
         cases: List<T>,
         nameProvider: (T) -> String,
-        timeoutMs: Long = suiteNode.defaultTimeoutMs ?: perTestTimeoutMs,
+        timeoutMs: Long = 5000L,
         block: suspend JestTestScope.(T) -> Unit
     ) {
         for (item in cases) {

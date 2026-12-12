@@ -1,6 +1,6 @@
 package com.nexustools.genericui.tests
 
-import com.nexustools.genericui.tests.android.AndroidRobolectricRunnerNativeImpl
+import com.nexustools.genericui.tests.android.RoboElectricRunner
 
 internal actual fun createPlatformDefaultJestElectricRunner(): JestElectricRunnerNativeImpl =
-    AndroidRobolectricRunnerNativeImpl().also { it.ensureBackendInitialized() }
+    RoboElectricRunner().also { it.ensureBackendInitialized() }

@@ -14,7 +14,9 @@ import com.nexustools.knode.jest.runner.JestTestOutcome
 class GenericUiJestEnvironment(
     private val runnerImpl: JestElectricRunnerNativeImpl,
     private val visualOnWindows: Boolean = true,
-    private val activateRegistry: Boolean = false
+    private val activateRegistry: Boolean = false,
+    private val initialSavedFactory: NativeFactory? = null,
+    private val hasInitialSavedFactory: Boolean = false
 ) : JestEnvironment {
 
     override val name: String
@@ -25,7 +27,7 @@ class GenericUiJestEnvironment(
     private val snapshotSerializer = GenericUiComponentSnapshotSerializer()
 
     override suspend fun setupSuite(suite: JestSuiteNode) {
-        savedFactory = GenericUI.activeFactory
+        savedFactory = if (hasInitialSavedFactory) initialSavedFactory else GenericUI.activeFactory
         if (activateRegistry) {
             savedRunner = JestElectricNativeRegistry.current()
             JestElectricNativeRegistry.register(runnerImpl)
@@ -63,5 +65,9 @@ class GenericUiJestEnvironment(
 
     override suspend fun teardownTest(context: JestTestContext, outcome: JestTestOutcome?) {
         JestTestScope.cleanupActiveContextScope(context)
+        try {
+            runnerImpl.resetPerTestState()
+        } catch (_: Throwable) {
+        }
     }
 }

@@ -56,12 +56,12 @@ object JestElectricInputFieldRenderUtil {
                 renderTextField(ctx, x, y, w, h, comp)
                 true
             }
-            is TextField -> {
-                renderTextField(ctx, x, y, w, h, comp)
-                true
-            }
             is TextArea -> {
                 renderTextArea(ctx, x, y, w, h, comp)
+                true
+            }
+            is TextField -> {
+                renderTextField(ctx, x, y, w, h, comp)
                 true
             }
             else -> false

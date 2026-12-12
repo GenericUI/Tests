@@ -143,8 +143,10 @@ object JestElectricWorkspaceWindowRenderUtil {
         titleBarH: Int,
         dlg: DialogWindow
     ) {
-        val dw = (viewportW * 0.56f).roundToInt().coerceIn(320, viewportW - 40)
-        val dh = (viewportH * 0.54f).roundToInt().coerceIn(220, viewportH - 40)
+        val maxDw = (viewportW - 40).coerceAtLeast(120)
+        val maxDh = (viewportH - 40).coerceAtLeast(100)
+        val dw = (viewportW * 0.56f).roundToInt().coerceIn(minOf(320, maxDw), maxDw)
+        val dh = (viewportH * 0.54f).roundToInt().coerceIn(minOf(220, maxDh), maxDh)
         val dx = (viewportW - dw) / 2
         val dy = (viewportH - dh) / 2
         JestElectricControlTintRenderUtil.fillRectAlpha(
@@ -534,8 +536,10 @@ object JestElectricWorkspaceWindowRenderUtil {
             val wb = win.windowBounds
             val wx = (x + wb.x).coerceIn(x + 4, (x + w - 140).coerceAtLeast(x + 4))
             val wy = (curY + wb.y).coerceIn(curY + 4, (curY + deskH - 90).coerceAtLeast(curY + 4))
-            val ww = wb.width.coerceIn(180, (x + w - wx - 4).coerceAtLeast(140))
-            val wh = wb.height.coerceIn(110, (curY + deskH - wy - 4).coerceAtLeast(85))
+            val maxWw = (x + w - wx - 4).coerceAtLeast(140)
+            val maxWh = (curY + deskH - wy - 4).coerceAtLeast(85)
+            val ww = wb.width.coerceIn(minOf(180, maxWw), maxWw)
+            val wh = wb.height.coerceIn(minOf(110, maxWh), maxWh)
             renderMdiWindow(
                 ctx = ctx,
                 x = wx,

@@ -3,20 +3,26 @@
 > **Module Guide**: [**`:tests` (`../README.md`)**](../README.md) | **Master Docs**: [**`docs/testing.md`**](../../docs/testing.md) · [`platform-test-runners.md`](platform-test-runners.md)
 
 ## Overview
-`JestElectricRunner` (`com.nexustools.genericui.tests.JestElectricRunner` inside `:tests` `commonMain`) is GenericUI's multiplatform UI test runner. It pairs **Robolectric-style** synchronous lifecycle controllers (`RoboAppController`, `RoboFragmentController`) with **Jest / Testing Library-style** declarative suite DSLs (`describe`, `beforeEach`, `afterEach`, `test`, `it`, `expect`), queries (`findById`, `findByText`), and user interaction simulation (`performClick`, `performHover`, `performFocus`, `performTypeText`).
+`JestElectricRunner` (`com.nexustools.genericui.tests.JestElectricRunner` inside `:tests` `commonMain`) is GenericUI's multiplatform UI test runner powered by `lib/knode` (`com.nexustools.knode.jest`). It pairs **Robolectric-style** synchronous lifecycle controllers (`RoboAppController`, `RoboFragmentController`) and internal Android **`RoboElectricBootstrapMain`** execution (`Robolectric 4.18.1` + SDK `37`) with **Jest / Testing Library-style** declarative suite DSLs (`@JestSuite`, `JestElectricRunner.suite(...)`, `describe`, `beforeAll`, `afterAll`, `beforeEach`, `afterEach`, `it`, `test`, `expect`, `expectNode`, `fakeTimers`), queries (`findById`, `findByText`), and user interaction simulation (`performClick`, `performHover`, `performFocus`, `performTypeText`, `performSelectValue`, `performSetChecked`).
 
 ---
 
-## Core Entry Points (`JestSuiteScope` & Controllers)
+## Core Entry Points (`JestSuiteScope`, `JestTestScope`, & Controllers)
 
-Run suites via `JestElectricRunner.runSuite("Suite Name") { ... }`, `JestElectricRunner.runSuiteForTarget(target, "Suite Name") { ... }`, or `JestElectricRunner.runSuiteAcrossTargets(targets, "Suite Name") { ... }`. Inside each `test(...)` / `it(...)` block (`JestTestScope`):
+Declare top-level `@JestSuite` properties via `JestElectricRunner.suite("Suite Name", visualOnWindows = false) { ... }` for automatic Gradle discovery across all 10 backends, or run suites programmatically via `JestElectricRunner.runSuite(...)`, `runSuiteForTarget(...)`, and `runSuiteAcrossTargets(...)`.
 
-| Helper / Method | Return Type | Behavior |
+Inside each `it(...)` / `test(...)` block (`JestTestScope`):
+
+| Helper / Member | Return Type | Behavior |
 |-----------------|-------------|----------|
-| `launchFragment(fragment, visualWindow = false)` | `RoboFragmentController<F>` | Mounts a `Fragment` into `FragmentTestWindow`, drives `INITIALIZED -> CREATED -> STARTED -> RESUMED` (`create()`, `start()`, `resume()`, `setup()`, `pause()`, `stop()`, `destroy()`, `idleMainLooper(ms)`), and supports queries |
-| `launchApp(app, visualWindow = false)` | `RoboAppController<A>` | Boots an `Application` (`create()`, `start()`, `resume()`, `visible()`, `setup()`, `pause()`, `stop()`, `destroy()`, `idleMainLooper(ms)`), supporting `findById`, `findByText`, and `clickMenu` |
-| `expect(value)` | `JestExpectation<T>` | Fluent assertions (`toBe`, `toEqual`, `toBeNull`, `toBeNotNull`, `toBeTruthy`, `toBeFalsy`, `toContain`, `toHaveLength`, `toBeGreaterThan`, `toBeLessThan`, plus `.not`) |
-| `runSuiteAcrossTargets(...)` / `JestSuspendRunner` | `JestSuiteReport` | Executes across multiple backends cleanly using blocking dispatchers on JVM/Android/Native and promise/synchronous completion on Web |
+| `launchFragment { Fragment() }` | `RoboFragmentController<F>` | Mounts a `Fragment` into `FragmentTestWindow`, drives `INITIALIZED -> CREATED -> STARTED -> RESUMED` (`create()`, `start()`, `resume()`, `setup()`, `pause()`, `stop()`, `destroy()`, `idleMainLooper(ms)`), and automatically destroys on `afterEach` |
+| `launchApp(visualOnWindows = this.visualOnWindows) { App() }` | `RoboAppController<A>` | Boots an `Application` (`create()`, `start()`, `resume()`, `visible()`, `setup()`, `pause()`, `stop()`, `destroy()`, `idleMainLooper(ms)`), supporting `findById`, `findByText`, and `clickMenu` |
+| `expect(value)` / `expectNode(interaction)` | `JestExpectation<T>` / `RoboComponentExpectation` | Fluent Jest assertions (`toBe`, `toEqual`, `toBeNull`, `toBeNotNull`, `toBeTruthy`, `toBeFalsy`, `toContain`, `toHaveLength`, `toBeGreaterThan`, `toBeLessThan`, `.not`, `.resolves`, `.rejects`) and node expectations (`toBeVisible`, `toHaveText`, etc.) |
+| `configurePlatformDisplay(widthPx, heightPx, densityDpi = 160, darkMode = null)` | `Unit` | Resizes viewport/display metrics and switches light/dark mode across Android (via internal Robolectric context), Desktop/Swing, and Web (`window.genericUiTest`) |
+| `captureScreenshot(app, width, height)` / `captureScreenshotPng(...)` / `takeScreenshotPng(...)` | `ImageBuffer?` / `ByteArray?` / `String?` | Captures rendered pixel buffers or PNGs across Swing, native desktop (`PrintWindow`, `cacheDisplayInRect:toBitmapImageRep:`, `GtkWidgetPaintable`, `QWidget::render`), Android (`View.draw -> Bitmap`), and Web (`SwingAlienNjsWebViewImpl`) |
+| `fakeTimers` / `useFakeTimers()` / `advanceTimersByTime(deltaMs)` | `FakeTimersController` / `Unit` | Advances `knode:jest` fake timers, fragment `setTimeout`/`setInterval` timers, `Animator`, and UI event pumps deterministically |
+| `isAndroidRoboElectric` / `roboElectricBridge` | `Boolean` / `RoboElectricPlatformBridge?` | Cross-platform bridge exposed in `commonJestElectricRunner` (`setQualifiers`, `setNightMode`, `setDisplayMetrics`, `grantPermissions`, `denyPermissions`, `getNextStartedActivityAction`, `getBroadcastActions`, `getShownToastMessages`, `dumpNativeViewTree`, `idleMainLooper`) |
+| `androidApplicationContext()` / `androidActivity()` / `androidRootContainer()` / `materializeAndroidView()` *(Android `androidJestElectricRunner`)* | `Context` / `Activity` / `FrameLayout` / `View?` | Typed Android-only helpers in `AndroidJestTestScopeExtensions` (`AndroidJestTestSupport`) backed by internal `RoboElectricBootstrapMain` without importing `org.robolectric.*` or `RoboElectricRunner` |
 
 ---
 
@@ -26,7 +32,7 @@ Run suites via `JestElectricRunner.runSuite("Suite Name") { ... }`, `JestElectri
 |----------------------------|----------|
 | `findById(id: String)` / `findByText(text, substring = false, ignoreCase = true)` | Returns a `RoboNodeInteraction` over the active fragment/app tree |
 | `performClick()` / `performHover()` / `performFocus()` | Dispatches click, hover, or focus events via `JestElectricRunnerNativeImpl` |
-| `performTypeText(text: String)` | Enters text into focused input components |
+| `performTypeText(text: String)` / `performSelectValue(value)` / `performSetChecked(checked)` | Mutates input fields, selects, checkboxes, and switches through native interaction hooks |
 | `assertExists()` / `assertDoesNotExist()` / `assertIsVisible()` / `assertIsHidden()` / `assertIsEnabled()` / `assertIsDisabled()` | Asserts widget existence, layout visibility, and enabled state |
 | `assertTextEquals(expected)` / `assertTextContains(substring)` / `assertHasClass(cssClass)` / `assertHasTooltip(expected)` | Asserts displayed text, strict user CSS class isolation, and tooltips |
 
@@ -37,12 +43,12 @@ Run suites via `JestElectricRunner.runSuite("Suite Name") { ... }`, `JestElectri
 1. **`:tests` `commonMain` Headless `backdropFilter` Snapshots**:
    - The 12 `JestElectric*RenderUtil` software snapshot utilities (`com.nexustools.genericui.test.jestelectric.render`) run strictly in `:tests` (`commonMain`) without opening native OS windows:
      - [`JestElectricButtonRenderUtil`](../src/commonMain/kotlin/com/nexustools/genericui/test/jestelectric/render/JestElectricButtonRenderUtil.kt) (`Button`, `StyledButton`, `IconButton`, `ToggleButton`, `SplitDropdownButton`, `FloatingActionButton`, `ButtonGroup`) and [`JestElectricContainerChromeRenderUtil`](../src/commonMain/kotlin/com/nexustools/genericui/test/jestelectric/render/JestElectricContainerChromeRenderUtil.kt) (`StyledComponent`, `StyledContainer`, `Card`, `Container`, etc.) evaluate all 10 `CssFilter` ops via `CssFilter.backdropBlurOrFilter(styledSpec.backdropBlurPx, styledSpec.backdropFilter)` onto the `RGBA_8888` headless snapshot buffer.
-     - When `effBackdropFilter != null` and no custom/tinted background is configured on `StyledButton`, `fillBg` remains `null` so backdrop blur stays visible instead of filling opaque `ctx.bgElevated`. Verified in `JestElectricRunnerTest.testSnapshotRendererAppliesBackdropBlurToStyledContainerAndStyledButton`.
-2. **Real OS Retained-Widget Visual Surface Capture (`:desktop` Visual Runners)**:
-   - Unlike `:tests` `commonMain`'s software snapshot helpers, backend visual runners capture **real mounted native OS widget hierarchies** directly (`MacosJestElectricRunnerNativeImpl`: `cacheDisplayInRect:toBitmapImageRep:`; `WindowsVisualAppRunnerNativeImpl`: `PrintWindow(..., PW_RENDERFULLCONTENT)`; `GtkJestElectricRunnerNativeImpl`: `GtkWidgetPaintable` + `GskRenderer`; `KdeJestElectricRunnerNativeImpl`: `QWidget::render`).
+     - When `effBackdropFilter != null` and no custom/tinted background is configured on `StyledButton`, `fillBg` remains `null` so backdrop blur stays visible instead of filling opaque `ctx.bgElevated`.
+2. **Real OS Retained-Widget Visual Surface Capture & WebView Capture**:
+   - Desktop visual runners capture **real mounted native OS widget hierarchies** directly (`MacosJestElectricRunnerNativeImpl`: `cacheDisplayInRect:toBitmapImageRep:`; `WindowsVisualAppRunnerNativeImpl`: `PrintWindow(..., PW_RENDERFULLCONTENT)`; `GtkJestElectricRunnerNativeImpl`: `GtkWidgetPaintable` + `GskRenderer`; `KdeJestElectricRunnerNativeImpl`: `QWidget::render`), Swing uses `SwingJestElectricRunnerNativeImpl` (`BufferedImage` `printAll`), Android uses internal `RoboElectricBootstrapMain` (`View.draw -> Bitmap`), and Web uses `:tests:web-runner`'s `SwingAlienNjsWebViewImpl` (`window.genericUiTest.captureScreenshot()`).
 3. **Thread & Coroutine Dispatching (`DefaultUiThreadDispatcherNativeImpl` & `JvmUiThreadDispatcherBase`)**:
    - `DefaultUiThreadDispatcherNativeImpl` separates UI and Logic execution queues when `isSplitThreadingEnabled = true` (`dispatchToUi`, `dispatchToLogic`, `runOnUiBlocking`).
-   - `JvmUiThreadDispatcherBase` backs Swing and Android using `Executors.newSingleThreadExecutor()` + `CountDownLatch` `runOnUiBlocking` synchronization while degrading gracefully to inline synchronous execution during headless unit/Robolectric tests where no AWT `EventQueue` or Android Main `Looper` is pumping.
+   - `JvmUiThreadDispatcherBase` backs Swing and Android using `Executors.newSingleThreadExecutor()` + `CountDownLatch` `runOnUiBlocking` synchronization while degrading cleanly to inline synchronous execution during headless unit/Robolectric tests where no AWT `EventQueue` or Android Main `Looper` is pumping.
 4. **Typography vs. Style Restraints & Class Isolation**:
    - Verify `BootstrapType.NONE` native defaults vs. custom desktop Bootstrap button widgets (`BootstrapType != NONE || outline`), semantic Bootstrap surfaces (`SemanticSurfaceStyleResolver`), user-only `customClasses` / `userClassList` isolation, `ThemeMode.AUTO` / `ThemeConfig`, and single-placement `TitleBar` (`mountedInTitleBar == true`).
 

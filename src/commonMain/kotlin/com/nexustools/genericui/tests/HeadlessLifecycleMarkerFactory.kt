@@ -41,7 +41,6 @@ import com.nexustools.genericui.nativeimpl.shell.MenuItemNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.MenuNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.nativeimpl.system.NetworkMonitorNativeImpl
-import com.nexustools.genericui.nativeimpl.system.NotificationManagerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.PermissionManagerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.SystemTrayNativeImpl
 import com.nexustools.genericui.nativeimpl.tabs.TabContainerNativeImpl
@@ -103,7 +102,6 @@ internal object HeadlessLifecycleMarkerFactory : NativeFactory {
     override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
     override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
     override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
-    override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
     override fun createNetworkMonitor(): NetworkMonitorNativeImpl = object : NetworkMonitorNativeImpl {
         override var isDisposed: Boolean = false
         override fun dispose() { isDisposed = true }

@@ -3,27 +3,27 @@ package com.nexustools.genericui.tests.swing
 import com.nexustools.genericui.tests.JestElectricNativeRegistry
 
 /**
- * Bootstrapper that installs [SwingJUnitRunnerNativeImpl] into [JestElectricNativeRegistry]
+ * Bootstrapper that installs [SwingJestElectricRunnerNativeImpl] into [JestElectricNativeRegistry]
  * for Java Swing test runs.
  */
 object SwingJestElectricBootstrap {
 
     /**
-     * Installs and returns a fresh [SwingJUnitRunnerNativeImpl].
+     * Installs and returns a fresh [SwingJestElectricRunnerNativeImpl].
      */
-    fun install(headless: Boolean = true): SwingJUnitRunnerNativeImpl {
-        val impl = SwingJUnitRunnerNativeImpl(headless = headless)
+    fun install(headless: Boolean = true): SwingJestElectricRunnerNativeImpl {
+        val impl = SwingJestElectricRunnerNativeImpl(headless = headless)
         impl.ensureBackendInitialized()
         JestElectricNativeRegistry.register(impl)
         return impl
     }
 
     /**
-     * Installs [SwingJUnitRunnerNativeImpl] into [JestElectricNativeRegistry] if not already active.
+     * Installs [SwingJestElectricRunnerNativeImpl] into [JestElectricNativeRegistry] if not already active.
      */
-    fun installIfEnabled(): SwingJUnitRunnerNativeImpl {
+    fun installIfEnabled(): SwingJestElectricRunnerNativeImpl {
         val current = JestElectricNativeRegistry.current()
-        if (current is SwingJUnitRunnerNativeImpl) {
+        if (current is SwingJestElectricRunnerNativeImpl) {
             current.ensureBackendInitialized()
             return current
         }

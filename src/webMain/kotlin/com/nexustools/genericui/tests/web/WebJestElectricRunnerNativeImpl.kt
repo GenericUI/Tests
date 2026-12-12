@@ -3,10 +3,16 @@ package com.nexustools.genericui.tests.web
 import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.enums.system.BackendTarget
+import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.tests.DefaultJestElectricRunnerNativeImpl
 import com.nexustools.genericui.tests.JestSuiteReport
 import com.nexustools.genericui.tests.JestTestResult
+import com.nexustools.genericui.web.WebApplicationImpl
+import com.nexustools.genericui.web.WebBrowserDomBridge
 import com.nexustools.genericui.web.WebNativeFactory
+import com.nexustools.genericui.web.WebWindowImpl
+import com.nexustools.knode.KNode
 
 /**
  * Web HTML5 DOM runner implementation of `JestElectricRunnerNativeImpl`.
@@ -80,6 +86,65 @@ class WebJestElectricRunnerNativeImpl : DefaultJestElectricRunnerNativeImpl() {
             activeSuiteResults.clear()
         }
         super.closeVisualWindow()
+    }
+
+    override fun configureDisplay(
+        widthPx: Int,
+        heightPx: Int,
+        densityDpi: Int,
+        darkMode: Boolean?
+    ) {
+        val targetW = widthPx.coerceAtLeast(1)
+        val targetH = heightPx.coerceAtLeast(1)
+        WebWindowImpl.activeWindow?.setWindowSize(Size(targetW, targetH))
+        if (darkMode != null) {
+            val mode = if (darkMode) ThemeMode.DARK else ThemeMode.LIGHT
+            val bsTheme = if (darkMode) "dark" else "light"
+            WebApplicationImpl.activeApplication?.setThemeMode(mode)
+            WebBrowserDomBridge.syncBootstrapTheme(bsTheme)
+            WebBrowserDomBridge.setDocumentTheme(bsTheme)
+        }
+        super.configureDisplay(targetW, targetH, densityDpi, darkMode)
+    }
+
+    override fun saveScreenshotPng(
+        outputPath: String,
+        app: Application?,
+        width: Int,
+        height: Int
+    ): String? {
+        if (!canPersistScreenshotBytes()) {
+            pumpUiEvents(16L)
+            return null
+        }
+        return super.saveScreenshotPng(outputPath, app, width, height)
+    }
+
+    override fun saveScreenshotJpeg(
+        outputPath: String,
+        app: Application?,
+        quality: Int,
+        width: Int,
+        height: Int
+    ): String? {
+        if (!canPersistScreenshotBytes()) {
+            pumpUiEvents(16L)
+            return null
+        }
+        return super.saveScreenshotJpeg(outputPath, app, quality, width, height)
+    }
+
+    private fun canPersistScreenshotBytes(): Boolean {
+        if (hostWriteBytesHook != null) return true
+        if (WebBrowserDomBridge.isBrowserEnvironment || WebTestHostBridge.isHostBridgeAvailable) {
+            return false
+        }
+        return try {
+            KNode.fs.existsSync(".")
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun onSuiteStart(suiteName: String) {

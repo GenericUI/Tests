@@ -18,6 +18,7 @@ import com.nexustools.knode.jest.runner.JestRunnerEngine
 import com.nexustools.knode.jest.runner.JestTestOutcome
 import com.nexustools.knode.jest.runner.JestTestStatus
 import java.util.function.Function
+import java.util.function.Supplier
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.robolectric.internal.AndroidSandbox
@@ -27,9 +28,9 @@ import org.robolectric.pluginapi.config.ConfigurationStrategy
 /**
  * ClassLoader-isolated executor instantiated inside [AndroidSandbox.getRobolectricClassLoader].
  *
- * Uses strictly JDK interface [java.util.function.Function] and shared `java.*` /
- * `org.robolectric.*` un-acquired types across the Host<->Sandbox boundary so Robolectric
- * instrumentation works cleanly under `knode:jest` with zero JUnit classes loaded.
+ * Uses strictly JDK interfaces ([java.util.function.Function], [java.util.function.Supplier]) and
+ * shared `java.*` / `org.robolectric.*` un-acquired types across the Host<->Sandbox boundary so
+ * Robolectric instrumentation works cleanly under `knode:jest` with zero JUnit classes loaded.
  */
 class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
 
@@ -47,7 +48,7 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
     private var appManifest: AndroidManifest? = null
     private var suiteName: String = ""
     private var rootNode: JestSuiteNode? = null
-    private var runnerImpl: AndroidRobolectricRunnerNativeImpl? = null
+    private var runnerImpl: RoboElectricRunner? = null
     private val preparedTests = mutableListOf<PreparedTest>()
     private val invokedBeforeAllNodes = linkedSetOf<JestSuiteNode>()
     private val nodesForAfterAll = mutableListOf<JestSuiteNode>()
@@ -70,20 +71,29 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
         configuration = args[2] as ConfigurationStrategy.Configuration
         appManifest = args[3] as AndroidManifest
         suiteName = args[4] as String
-        val suiteClassName = args[5] as String
+        val providerClassName = args[5] as String
         val timeoutMs = (args[6] as Number).toLong()
 
-        val cls = Class.forName(suiteClassName, true, sandbox!!.robolectricClassLoader)
-        val ctor = cls.getDeclaredConstructor()
-        ctor.isAccessible = true
-        val suite = ctor.newInstance() as RobolectricJestSuite
-
         savedFactory = GenericUI.activeFactory
-        val androidRunner = AndroidRobolectricRunnerNativeImpl()
+        val androidRunner = RoboElectricRunner()
         JestElectricNativeRegistry.register(androidRunner)
         runnerImpl = androidRunner
 
-        val built = suite.buildSuiteNode(suiteName, timeoutMs, androidRunner)
+        val cls = Class.forName(providerClassName, true, sandbox!!.robolectricClassLoader)
+        val ctor = cls.getDeclaredConstructor().apply { isAccessible = true }
+        val instance = ctor.newInstance()
+        val built: JestSuiteNode = when (instance) {
+            is Supplier<*> -> instance.get() as JestSuiteNode
+            is JestSuiteNode -> instance
+            is Function0<*> -> instance.invoke() as JestSuiteNode
+            else -> error(
+                "Sandboxed suite provider '$providerClassName' must implement Supplier<JestSuiteNode>, " +
+                    "Function0<JestSuiteNode>, or extend JestSuiteNode (got ${instance?.javaClass?.name})."
+            )
+        }
+        if (built.defaultTimeoutMs == null) {
+            built.defaultTimeoutMs = timeoutMs
+        }
         rootNode = built
         preparedTests.clear()
         invokedBeforeAllNodes.clear()
@@ -166,7 +176,11 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
             try {
                 env.setUpApplicationState(tempDirName, cfg, manifest)
                 setUpOk = true
-                runnerImpl?.ensureBackendInitialized()
+                val activeRunner = runnerImpl ?: RoboElectricRunner().also {
+                    JestElectricNativeRegistry.register(it)
+                    runnerImpl = it
+                }
+                activeRunner.ensureBackendInitialized()
 
                 for (owner in prep.ownerNodes) {
                     if (invokedBeforeAllNodes.add(owner)) {
@@ -182,10 +196,6 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
                     }
                 }
 
-                val activeRunner = runnerImpl ?: AndroidRobolectricRunnerNativeImpl().also {
-                    JestElectricNativeRegistry.register(it)
-                    runnerImpl = it
-                }
                 val singleSuite = JestSuiteNode(
                     name = prep.testCase.ancestors.firstOrNull() ?: suiteName,
                     modifier = JestTestModifier.NORMAL,
@@ -228,7 +238,7 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
                     override suspend fun teardownTest(context: JestTestContext, outcome: JestTestOutcome?) {
                         JestTestScope.cleanupActiveContextScope(context)
                         try {
-                            activeRunner.closeVisualWindow()
+                            activeRunner.resetPerTestAndroidState()
                         } catch (_: Throwable) {
                         }
                     }
@@ -247,19 +257,18 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
                 }
                 val failedOutcome = report.outcomes.firstOrNull { it.status == JestTestStatus.FAILED }
                 if (failedOutcome != null) {
-                    capturedFailure = normalizeCrossClassLoaderError(
-                        failedOutcome.error ?: AssertionError(failedOutcome.failureMessage ?: "Test failed")
-                    )
+                    capturedFailure = failedOutcome.error
+                        ?: AssertionError(failedOutcome.failureMessage ?: "Test failed")
                 }
             } catch (t: Throwable) {
-                capturedFailure = normalizeCrossClassLoaderError(t)
+                capturedFailure = t
             } finally {
                 if (setUpOk) {
                     try {
                         env.tearDownApplication()
                     } catch (tearErr: Throwable) {
                         if (capturedFailure == null) {
-                            capturedFailure = normalizeCrossClassLoaderError(tearErr)
+                            capturedFailure = tearErr
                         } else {
                             capturedFailure!!.addSuppressed(tearErr)
                         }
@@ -269,7 +278,7 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
                     env.resetState()
                 } catch (resetErr: Throwable) {
                     if (capturedFailure == null) {
-                        capturedFailure = normalizeCrossClassLoaderError(resetErr)
+                        capturedFailure = resetErr
                     } else {
                         capturedFailure!!.addSuppressed(resetErr)
                     }
@@ -299,7 +308,7 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
                                     }
                                 } catch (t: Throwable) {
                                     if (capturedFailure == null) {
-                                        capturedFailure = normalizeCrossClassLoaderError(t)
+                                        capturedFailure = t
                                     } else {
                                         capturedFailure!!.addSuppressed(t)
                                     }
@@ -310,7 +319,7 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
                 }
             } finally {
                 try {
-                    runnerImpl?.closeVisualWindow()
+                    runnerImpl?.resetPerTestAndroidState()
                 } catch (_: Throwable) {
                 }
                 val prev = savedFactory
@@ -325,13 +334,6 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
         }
         return capturedFailure
     }
-
-    private fun normalizeCrossClassLoaderError(err: Throwable): Throwable =
-        if (err is AssertionError) {
-            err
-        } else {
-            err
-        }
 
     private fun sanitizeTempDir(raw: String): String {
         val cleaned = raw.replace(Regex("[^a-zA-Z0-9.-]"), "_")

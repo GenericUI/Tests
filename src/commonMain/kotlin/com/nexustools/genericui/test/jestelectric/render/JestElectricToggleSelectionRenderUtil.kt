@@ -45,12 +45,12 @@ object JestElectricToggleSelectionRenderUtil {
                 renderSwitch(ctx, x, y, w, h, comp)
                 true
             }
-            is CheckBox -> {
-                renderCheckBox(ctx, x, y, w, h, comp)
-                true
-            }
             is RadioButton -> {
                 renderRadioButton(ctx, x, y, w, h, comp)
+                true
+            }
+            is CheckBox -> {
+                renderCheckBox(ctx, x, y, w, h, comp)
                 true
             }
             is RadioGroup -> {
@@ -65,6 +65,7 @@ object JestElectricToggleSelectionRenderUtil {
                 renderSelect(ctx, x, y, w, h, comp)
                 true
             }
+            is SplitDropdownButton -> false
             is DropdownButton -> {
                 renderDropdownButton(ctx, x, y, w, h, comp)
                 true

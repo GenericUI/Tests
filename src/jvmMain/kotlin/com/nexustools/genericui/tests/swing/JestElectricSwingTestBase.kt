@@ -18,7 +18,7 @@ import com.nexustools.knode.jest.dsl.JestSuiteNode
 abstract class JestElectricSwingTestBase(
     private val headless: Boolean = true
 ) {
-    protected lateinit var swingRunnerImpl: SwingJUnitRunnerNativeImpl
+    protected lateinit var swingRunnerImpl: SwingJestElectricRunnerNativeImpl
 
     fun setupSwingRunner() {
         swingRunnerImpl = SwingJestElectricBootstrap.install(headless = headless)

@@ -19,7 +19,7 @@ import com.nexustools.genericui.enums.system.BackendTarget
 interface JestElectricRunnerNativeImpl : Disposable {
 
     /**
-     * Identifier for the active native backend (for example `"windows-win32-visual"`, `"swing-junit"`, `"android-robolectric"`, `"ipados-uikit"`).
+     * Identifier for the active native backend (for example `"windows-win32-visual"`, `"swing-jest-electric"`, `"android-robolectric"`, `"ipados-uikit"`).
      */
     val backendName: String
 
@@ -133,6 +133,30 @@ interface JestElectricRunnerNativeImpl : Disposable {
         width: Int = 1280,
         height: Int = 800
     ): String? = null
+
+    /**
+     * Returns the [RoboElectricPlatformBridge] when running under Android `RoboElectricRunner`,
+     * or `null` on all non-Android backends.
+     */
+    val roboElectricPlatformBridge: RoboElectricPlatformBridge?
+        get() = null
+
+    /**
+     * Configures the active platform display/viewport dimensions, pixel density, and optional
+     * light/dark appearance mode for the current test run.
+     */
+    fun configureDisplay(
+        widthPx: Int,
+        heightPx: Int,
+        densityDpi: Int = 160,
+        darkMode: Boolean? = null
+    ) {}
+
+    /**
+     * Resets transient per-test platform state (e.g., Android Robolectric shadows and main `Looper`
+     * queue) at the end of each test case.
+     */
+    fun resetPerTestState() {}
 
     override fun dispose() {
         closeVisualWindow()

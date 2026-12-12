@@ -13,7 +13,7 @@ import com.nexustools.knode.jest.runner.JestTestOutcome
 
 /**
  * `knode:jest` [JestEnvironment] that sets up and tears down the Java Swing
- * [SwingJUnitRunnerNativeImpl] backend, EDT state, and `GenericUI` active factory
+ * [SwingJestElectricRunnerNativeImpl] backend, EDT state, and `GenericUI` active factory
  * without any JUnit runner or `@Before`/`@After` annotations.
  */
 class SwingJestEnvironment(
@@ -24,7 +24,7 @@ class SwingJestEnvironment(
     override val name: String
         get() = if (headless) "swing-headless" else "swing-visual"
 
-    var runnerImpl: SwingJUnitRunnerNativeImpl? = null
+    var runnerImpl: SwingJestElectricRunnerNativeImpl? = null
         private set
 
     private var previousFactory: NativeFactory? = null
@@ -38,7 +38,7 @@ class SwingJestEnvironment(
         val impl = if (activateRegistry) {
             SwingJestElectricBootstrap.install(headless = headless)
         } else {
-            SwingJUnitRunnerNativeImpl(headless = headless).also { it.ensureBackendInitialized() }
+            SwingJestElectricRunnerNativeImpl(headless = headless).also { it.ensureBackendInitialized() }
         }
         runnerImpl = impl
     }
