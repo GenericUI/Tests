@@ -12,6 +12,7 @@ import com.nexustools.knode.jest.expect.ExpectFactory
 import com.nexustools.knode.jest.reporter.JestReporter
 import com.nexustools.knode.jest.runner.JestRunConfig
 import com.nexustools.knode.jest.runner.JestRunnerEngine
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * **`JestElectricRunner`** — Unified Cross-Platform UI Testing Engine for GenericUI backed by `knode:jest`.
@@ -108,7 +109,9 @@ object JestElectricRunner {
                 JestTestScope.cleanupActiveContextScope()
                 try {
                     activeRunner?.resetPerTestState()
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    println("[JestElectricRunner] resetPerTestState failed: ${t::class.simpleName}: ${t.message}")
                 }
             }
         )
@@ -116,7 +119,9 @@ object JestElectricRunner {
             JestLifecycleHook(JestLifecyclePhase.AFTER_ALL, perTestTimeoutMs) {
                 try {
                     activeRunner?.closeVisualWindow()
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    println("[JestElectricRunner] closeVisualWindow failed: ${t::class.simpleName}: ${t.message}")
                 }
                 val prev = savedFactory
                 if (prev != null) {

@@ -6,13 +6,20 @@ import com.nexustools.genericui.component.form.CheckBox
 import com.nexustools.genericui.component.form.TextField
 import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.component.shell.FragmentApplication
+import com.nexustools.genericui.component.shell.Window
 import com.nexustools.genericui.core.AbstractComponent
+import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.UiTimerScheduler
 import com.nexustools.genericui.enums.bootstrap.BootstrapPointerEvents
 import com.nexustools.genericui.enums.css.CssPointerEvents
 import com.nexustools.genericui.enums.system.BackendTarget
 import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.event.InputFocusManager
+import com.nexustools.genericui.event.KeyEvent
+import com.nexustools.genericui.event.PointerEvent
+import com.nexustools.genericui.event.PopupMouseCaptureManager
+import com.nexustools.genericui.event.WheelEvent
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.codec.LibJpegCodec
@@ -23,6 +30,7 @@ import com.nexustools.knode.KNode
 import com.nexustools.knode.buffer.KNodeBuffer
 import com.nexustools.knode.model.KNodeFsMkdirOptions
 import com.nexustools.knode.runtime.KNodeProcess
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Cross-platform default implementation of [JestElectricRunnerNativeImpl].
@@ -240,6 +248,317 @@ open class DefaultJestElectricRunnerNativeImpl : JestElectricRunnerNativeImpl {
         return hit
     }
 
+    private data class ComponentBubbleTarget(
+        val component: AbstractComponent,
+        val dx: Float,
+        val dy: Float
+    )
+
+    private fun snapshotComponentBubbleTargets(
+        target: AbstractComponent,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): List<ComponentBubbleTarget> {
+        val chain = ArrayList<AbstractComponent>(4)
+        var cur: AbstractComponent? = target
+        while (cur != null) {
+            if (cur is Window && target !is Window) break
+            chain.add(cur)
+            if (cur is Window) break
+            cur = cur.parent
+        }
+        val renderedByComp = if (app != null) {
+            val scene = JestElectricComponentSnapshotRenderer.renderApplicationScene(app, viewportW, viewportH)
+            scene.nodes.associateBy { it.component }
+        } else {
+            emptyMap()
+        }
+        val targetLayout = renderedByComp[target]
+        val targets = ArrayList<ComponentBubbleTarget>(chain.size)
+        var cumX = 0f
+        var cumY = 0f
+        for (i in 0 until chain.size) {
+            val comp = chain[i]
+            val nodeLayout = renderedByComp[comp]
+            val dx: Float
+            val dy: Float
+            if (i == 0) {
+                dx = 0f
+                dy = 0f
+            } else if (targetLayout != null && nodeLayout != null) {
+                dx = (targetLayout.x - nodeLayout.x).toFloat()
+                dy = (targetLayout.y - nodeLayout.y).toFloat()
+            } else {
+                dx = cumX
+                dy = cumY
+            }
+            targets.add(ComponentBubbleTarget(comp, dx, dy))
+            val b = comp.getBounds()
+            cumX += b.x.toFloat()
+            cumY += b.y.toFloat()
+        }
+        return targets
+    }
+
+    private inline fun runBubblingOnLogic(crossinline block: () -> Unit) {
+        if (GenericUiThreading.isOnLogicThread()) {
+            block()
+        } else {
+            GenericUiThreading.runOnLogic { block() }
+            pumpUiEvents(0L)
+        }
+    }
+
+    private inline fun <E> bubbleLocalCoordinateComponentEvent(
+        target: AbstractComponent,
+        event: E,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800,
+        crossinline isStopped: (E) -> Boolean,
+        crossinline markStopped: (E) -> Unit,
+        crossinline translate: (E, Float, Float) -> E,
+        crossinline invoke: (AbstractComponent, E) -> Unit
+    ): Boolean {
+        if (isStopped(event)) return true
+        if (!target.isEnabled || !target.isVisible || isPointerEventsNoneForComponent(target)) {
+            return isStopped(event)
+        }
+        val nodes = snapshotComponentBubbleTargets(target, app, viewportW, viewportH)
+        runBubblingOnLogic {
+            for (i in 0 until nodes.size) {
+                val node = nodes[i]
+                val comp = node.component
+                if (!comp.isEnabled || !comp.isVisible || isPointerEventsNoneForComponent(comp)) {
+                    continue
+                }
+                val localEvent = if (i == 0 || (node.dx == 0f && node.dy == 0f)) {
+                    event
+                } else {
+                    translate(event, node.dx, node.dy)
+                }
+                invoke(comp, localEvent)
+                if (isStopped(localEvent) || isStopped(event)) {
+                    markStopped(event)
+                    break
+                }
+            }
+        }
+        pumpUiEvents(0L)
+        return isStopped(event)
+    }
+
+    fun dispatchComponentPointerDown(
+        target: AbstractComponent,
+        event: PointerEvent,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean {
+        if (!target.isEnabled || !target.isVisible || isPointerEventsNoneForComponent(target)) {
+            return event.isPropagationStopped
+        }
+        if (PopupMouseCaptureManager.interceptPointerDown(event.x, event.y, target)) {
+            return event.isPropagationStopped
+        }
+        return bubbleLocalCoordinateComponentEvent(
+            target = target,
+            event = event,
+            app = app,
+            viewportW = viewportW,
+            viewportH = viewportH,
+            isStopped = { it.isPropagationStopped },
+            markStopped = { it.stopPropagation() },
+            translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) },
+            invoke = { comp, localEv -> comp.onPointerDown?.invoke(localEv) }
+        )
+    }
+
+    fun dispatchComponentPointerMove(
+        target: AbstractComponent,
+        event: PointerEvent,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = bubbleLocalCoordinateComponentEvent(
+        target = target,
+        event = event,
+        app = app,
+        viewportW = viewportW,
+        viewportH = viewportH,
+        isStopped = { it.isPropagationStopped },
+        markStopped = { it.stopPropagation() },
+        translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) },
+        invoke = { comp, localEv -> comp.onPointerMove?.invoke(localEv) }
+    )
+
+    fun dispatchComponentPointerUp(
+        target: AbstractComponent,
+        event: PointerEvent,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean {
+        if (!target.isEnabled || !target.isVisible || isPointerEventsNoneForComponent(target)) {
+            return event.isPropagationStopped
+        }
+        if (PopupMouseCaptureManager.interceptPointerUp(event.x, event.y, target)) {
+            return event.isPropagationStopped
+        }
+        return bubbleLocalCoordinateComponentEvent(
+            target = target,
+            event = event,
+            app = app,
+            viewportW = viewportW,
+            viewportH = viewportH,
+            isStopped = { it.isPropagationStopped },
+            markStopped = { it.stopPropagation() },
+            translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) },
+            invoke = { comp, localEv -> comp.onPointerUp?.invoke(localEv) }
+        )
+    }
+
+    fun dispatchComponentClick(
+        target: AbstractComponent,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean {
+        if (!target.isEnabled || !target.isVisible || isPointerEventsNoneForComponent(target)) return false
+        if (PopupMouseCaptureManager.interceptClick(target = target)) return false
+        val nodes = snapshotComponentBubbleTargets(target, app, viewportW, viewportH)
+        runBubblingOnLogic {
+            for (i in 0 until nodes.size) {
+                val comp = nodes[i].component
+                if (!comp.isEnabled || !comp.isVisible || isPointerEventsNoneForComponent(comp)) {
+                    continue
+                }
+                if (i == 0 && comp is CheckBox) {
+                    comp.isChecked = !comp.isChecked
+                }
+                comp.onClick?.invoke()
+            }
+        }
+        pumpUiEvents(0L)
+        return true
+    }
+
+    fun dispatchComponentDoubleClick(
+        target: AbstractComponent,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean {
+        if (!target.isEnabled || !target.isVisible || isPointerEventsNoneForComponent(target)) return false
+        val nodes = snapshotComponentBubbleTargets(target, app, viewportW, viewportH)
+        runBubblingOnLogic {
+            for (node in nodes) {
+                val comp = node.component
+                if (!comp.isEnabled || !comp.isVisible || isPointerEventsNoneForComponent(comp)) {
+                    continue
+                }
+                comp.onDoubleClick?.invoke()
+            }
+        }
+        pumpUiEvents(0L)
+        return true
+    }
+
+    fun dispatchComponentContextMenu(
+        target: AbstractComponent,
+        event: PointerEvent,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = bubbleLocalCoordinateComponentEvent(
+        target = target,
+        event = event,
+        app = app,
+        viewportW = viewportW,
+        viewportH = viewportH,
+        isStopped = { it.isPropagationStopped },
+        markStopped = { it.stopPropagation() },
+        translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) },
+        invoke = { comp, localEv -> comp.dispatchContextMenu(localEv) }
+    )
+
+    fun dispatchComponentWheel(
+        target: AbstractComponent,
+        event: WheelEvent,
+        app: Application? = activeApp ?: Application.current,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = bubbleLocalCoordinateComponentEvent(
+        target = target,
+        event = event,
+        app = app,
+        viewportW = viewportW,
+        viewportH = viewportH,
+        isStopped = { it.isPropagationStopped },
+        markStopped = { it.stopPropagation() },
+        translate = { ev, dx, dy -> ev.copy(x = ev.x + dx, y = ev.y + dy) },
+        invoke = { comp, localEv -> comp.onWheel?.invoke(localEv) }
+    )
+
+    fun dispatchComponentKeyDown(target: AbstractComponent, event: KeyEvent): Boolean {
+        if (event.isPropagationStopped) return true
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        val nodes = snapshotComponentBubbleTargets(target, app = null)
+        runBubblingOnLogic {
+            for (i in 0 until nodes.size) {
+                val comp = nodes[i].component
+                if (!comp.isEnabled || !comp.isVisible) continue
+                if (i == 0 && comp !is AbstractContainer) {
+                    comp.triggerKeyDown(event)
+                } else if (!InputFocusManager.shouldIgnoreShortcutKeyEvent(event, comp)) {
+                    comp.onKeyDown?.invoke(event)
+                }
+                if (event.isPropagationStopped) break
+            }
+        }
+        pumpUiEvents(0L)
+        return event.isPropagationStopped
+    }
+
+    fun dispatchComponentKeyUp(target: AbstractComponent, event: KeyEvent): Boolean {
+        if (event.isPropagationStopped) return true
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        val nodes = snapshotComponentBubbleTargets(target, app = null)
+        runBubblingOnLogic {
+            for (i in 0 until nodes.size) {
+                val comp = nodes[i].component
+                if (!comp.isEnabled || !comp.isVisible) continue
+                if (i == 0 && comp !is AbstractContainer) {
+                    comp.triggerKeyUp(event)
+                } else if (!InputFocusManager.shouldIgnoreShortcutKeyEvent(event, comp)) {
+                    comp.onKeyUp?.invoke(event)
+                }
+                if (event.isPropagationStopped) break
+            }
+        }
+        pumpUiEvents(0L)
+        return event.isPropagationStopped
+    }
+
+    fun dispatchComponentPointerEnter(target: AbstractComponent, event: PointerEvent = PointerEvent()): Boolean {
+        if (!target.isEnabled || !target.isVisible || isPointerEventsNoneForComponent(target)) return false
+        target.dispatchPointerEnter(event)
+        pumpUiEvents(0L)
+        return true
+    }
+
+    fun dispatchComponentPointerLeave(target: AbstractComponent, event: PointerEvent = PointerEvent()): Boolean {
+        target.dispatchPointerLeave(event)
+        pumpUiEvents(0L)
+        return true
+    }
+
+    fun dispatchComponentBlur(target: AbstractComponent) {
+        target.isFocused = false
+        pumpUiEvents(0L)
+    }
+
     override fun performNativeHover(component: AbstractComponent): Boolean {
         if (!component.isVisible || isPointerEventsNoneForComponent(component)) return false
         component.isHovered = true
@@ -350,25 +669,36 @@ open class DefaultJestElectricRunnerNativeImpl : JestElectricRunnerNativeImpl {
         val resolvedPath = resolveScreenshotOutputPath(outputPath, defaultExtension)
         val parentDir = resolvedPath.substringBeforeLast('/', "")
         if (parentDir.isNotEmpty()) {
-            JestScreenshotHostIo.mkdirs(parentDir)
-            hostCreateDirectoriesHook?.invoke(parentDir)
-            try {
-                KNode.fs.mkdirSync(parentDir, KNodeFsMkdirOptions(recursive = true))
-            } catch (_: Throwable) {
+            val mkdirHook = hostCreateDirectoriesHook
+            if (mkdirHook != null) {
+                mkdirHook(parentDir)
+            } else {
+                JestScreenshotHostIo.mkdirs(parentDir)
+                try {
+                    KNode.fs.mkdirSync(parentDir, KNodeFsMkdirOptions(recursive = true))
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    println("[JestElectricRunner] mkdirSync failed for '$parentDir': ${e::class.simpleName}: ${e.message}")
+                }
             }
         }
+        val writeHook = hostWriteBytesHook
+        if (writeHook != null) {
+            return if (writeHook(resolvedPath, bytes)) resolvedPath else null
+        }
         val wroteViaHostIo = JestScreenshotHostIo.writeBytes(resolvedPath, bytes)
-        val wroteViaHost = if (!wroteViaHostIo) hostWriteBytesHook?.invoke(resolvedPath, bytes) == true else true
-        val wroteViaKNode = if (!wroteViaHost) {
+        val wroteViaKNode = if (!wroteViaHostIo) {
             try {
                 KNode.fs.writeFileSync(resolvedPath, KNodeBuffer.from(bytes))
                 true
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                println("[JestElectricRunner] writeFileSync failed for '$resolvedPath': ${e::class.simpleName}: ${e.message}")
                 false
             }
         } else {
             true
         }
-        return if (wroteViaHostIo || wroteViaHost || wroteViaKNode) resolvedPath else null
+        return if (wroteViaHostIo || wroteViaKNode) resolvedPath else null
     }
 }

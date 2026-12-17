@@ -123,7 +123,7 @@ val wave11TestsModuleCommonSuite: JestSuiteNode = jestSuite("Wave11TestsModuleCo
     }
 
     it("covers JestExpectation mock/numeric/matcher delegations and RoboComponentExpectation positive & negated failures") {
-        val suiteReport = JestElectricRunner.runSuite("W11Expectations", visualOnWindows = false) {
+        val suiteReport = JestElectricRunner.runSuiteAsync("W11Expectations", visualOnWindows = false) {
             it("exercises JestExpectation delegations") {
                 val mockFn = jest.fn1<String, Int> { it.length }
                 expect(mockFn("abc")).toBe(3)
@@ -223,11 +223,24 @@ val wave11TestsModuleCommonSuite: JestSuiteNode = jestSuite("Wave11TestsModuleCo
         expect(log).toContain("aa")
         expect(log).toContain("each-10")
 
+        val isWebTarget = JestElectricNativeRegistry.current().backendTarget == BackendTarget.Web
+
         // Missing target throws IllegalStateException
+        val missingTarget = if (JestElectricNativeRegistry.forTarget(BackendTarget.IOS) == null) {
+            BackendTarget.IOS
+        } else {
+            BackendTarget.Windows
+        }
         var missingTargetErr = false
         try {
-            JestElectricRunner.runSuiteForTarget("Missing", BackendTarget.IOS, visualOnWindows = false) {
-                it("noop") {}
+            if (isWebTarget) {
+                JestElectricRunner.runSuiteForTargetAsync("Missing", missingTarget, visualOnWindows = false) {
+                    it("noop") {}
+                }
+            } else {
+                JestElectricRunner.runSuiteForTarget("Missing", missingTarget, visualOnWindows = false) {
+                    it("noop") {}
+                }
             }
         } catch (_: IllegalStateException) {
             missingTargetErr = true
@@ -238,17 +251,35 @@ val wave11TestsModuleCommonSuite: JestSuiteNode = jestSuite("Wave11TestsModuleCo
         var innerRuns = 0
         val targetRunner = W11TargetRunner(BackendTarget.Gtk)
         JestElectricNativeRegistry.registerTarget(BackendTarget.Gtk, targetRunner)
-        val descReport = JestElectricRunner.describe("W11Describe", visualOnWindows = false) {
-            it("ok") {
-                innerRuns += 1
-                expect(innerRuns > 0).toBe(true)
+        val descReport = if (isWebTarget) {
+            JestElectricRunner.runSuiteAsync("W11Describe", visualOnWindows = false) {
+                it("ok") {
+                    innerRuns += 1
+                    expect(innerRuns > 0).toBe(true)
+                }
+            }
+        } else {
+            JestElectricRunner.describe("W11Describe", visualOnWindows = false) {
+                it("ok") {
+                    innerRuns += 1
+                    expect(innerRuns > 0).toBe(true)
+                }
             }
         }
         expect(descReport.allPassed).toBe(true)
-        val syncMap = JestElectricRunner.runSuiteAcrossTargets("W11Across", listOf(BackendTarget.Gtk), visualOnWindows = false) {
-            it("ok") {
-                innerRuns += 1
-                expect(innerRuns > 0).toBe(true)
+        val syncMap = if (isWebTarget) {
+            JestElectricRunner.runSuiteAcrossTargetsAsync("W11Across", listOf(BackendTarget.Gtk), visualOnWindows = false) {
+                it("ok") {
+                    innerRuns += 1
+                    expect(innerRuns > 0).toBe(true)
+                }
+            }
+        } else {
+            JestElectricRunner.runSuiteAcrossTargets("W11Across", listOf(BackendTarget.Gtk), visualOnWindows = false) {
+                it("ok") {
+                    innerRuns += 1
+                    expect(innerRuns > 0).toBe(true)
+                }
             }
         }
         expect(syncMap.containsKey(BackendTarget.Gtk)).toBe(true)
@@ -259,10 +290,19 @@ val wave11TestsModuleCommonSuite: JestSuiteNode = jestSuite("Wave11TestsModuleCo
             }
         }
         expect(asyncMap.containsKey(BackendTarget.Gtk)).toBe(true)
-        val mainReport = JestElectricRunner.runVisualAppTestMain("W11VisualMain", arrayOf("--headless")) {
-            it("ok") {
-                innerRuns += 1
-                expect(innerRuns > 0).toBe(true)
+        val mainReport = if (isWebTarget) {
+            JestElectricRunner.runSuiteAsync("W11VisualMain", visualOnWindows = false) {
+                it("ok") {
+                    innerRuns += 1
+                    expect(innerRuns > 0).toBe(true)
+                }
+            }
+        } else {
+            JestElectricRunner.runVisualAppTestMain("W11VisualMain", arrayOf("--headless")) {
+                it("ok") {
+                    innerRuns += 1
+                    expect(innerRuns > 0).toBe(true)
+                }
             }
         }
         expect(mainReport.allPassed).toBe(true)

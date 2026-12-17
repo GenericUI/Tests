@@ -162,7 +162,7 @@ val wave5TestsModuleCoverageSuite: JestSuiteNode = jestSuite("Wave5TestsModuleCo
             { HeadlessLifecycleMarkerFactory.createSystemTray() }
         )
         for (c in calls) {
-            expect(runCatching { c() }.isFailure).toBe(true)
+            expect { c() }.toThrow()
         }
 
         // 4. RoboComponentTreeFinder menus, dock workspace, tab container, and dialog window

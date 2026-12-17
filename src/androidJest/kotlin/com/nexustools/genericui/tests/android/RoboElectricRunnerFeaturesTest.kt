@@ -10,6 +10,8 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.TextView
 import android.widget.Toast
+import com.nexustools.genericui.android.AndroidFrameClock
+import com.nexustools.genericui.android.AndroidFrameClockProvider
 import com.nexustools.genericui.component.shell.FragmentApplication
 import com.nexustools.genericui.component.fragment.Fragment
 import com.nexustools.genericui.component.fragment.FragmentBundle
@@ -154,6 +156,67 @@ internal class RoboElectricRunnerFeaturesProvider : Supplier<JestSuiteNode> {
                 engine.run(listOf(innerSuite))
             }
             expect(runReport.allPassed).toBe(true)
+        }
+
+        it("paces self-rescheduling AndroidFrameClockProvider loops in Robolectric while preserving custom overrides and resets") {
+            withRoboElectric {
+                var frameCount = 0
+                var loopActive = true
+                var activeReg: com.nexustools.genericui.core.Disposable? = null
+                fun scheduleNext() {
+                    if (!loopActive) return
+                    activeReg = AndroidFrameClockProvider.getClock().scheduleFrame {
+                        frameCount++
+                        scheduleNext()
+                    }
+                }
+                scheduleNext()
+
+                // Due-now idle must settle immediately without spinning infinitely
+                idleMainLooper()
+                expect(frameCount).toBe(0)
+
+                // Advancing virtual time fires paced Choreographer frames
+                shadowMainLooper.idleFor(java.time.Duration.ofMillis(64L))
+                expect(frameCount).toBeGreaterThanOrEqual(1)
+
+                // Disposing the active registration stops further VBlank frames
+                loopActive = false
+                activeReg?.dispose()
+                val settledCount = frameCount
+                shadowMainLooper.idleFor(java.time.Duration.ofMillis(64L))
+                expect(frameCount).toBe(settledCount)
+
+                // overrideForTesting takes precedence over host default, and reset() restores host default
+                var overrideCalls = 0
+                AndroidFrameClockProvider.overrideForTesting(object : AndroidFrameClock {
+                    override fun scheduleFrame(onFrame: (Double) -> Unit): com.nexustools.genericui.core.Disposable {
+                        overrideCalls++
+                        onFrame(16.0)
+                        return object : com.nexustools.genericui.core.Disposable {
+                            override var isDisposed: Boolean = false
+                            override fun dispose() {
+                                isDisposed = true
+                            }
+                        }
+                    }
+                })
+                expect(AndroidFrameClockProvider.hasCustomClock()).toBe(true)
+                AndroidFrameClockProvider.getClock().scheduleFrame {}
+                expect(overrideCalls).toBe(1)
+
+                AndroidFrameClockProvider.reset()
+                expect(AndroidFrameClockProvider.hasCustomClock()).toBe(false)
+                var postResetFired = false
+                val postResetDisp = AndroidFrameClockProvider.getClock().scheduleFrame {
+                    postResetFired = true
+                }
+                idleMainLooper()
+                expect(postResetFired).toBe(false)
+                shadowMainLooper.idleFor(java.time.Duration.ofMillis(32L))
+                expect(postResetFired).toBe(true)
+                postResetDisp.dispose()
+            }
         }
     }
 }

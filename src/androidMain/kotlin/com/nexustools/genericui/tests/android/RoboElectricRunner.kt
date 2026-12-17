@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.FrameLayout
 import com.nexustools.genericui.android.AndroidBaseNativeImpl
+import com.nexustools.genericui.android.AndroidFrameClockProvider
 import com.nexustools.genericui.android.AndroidNativeFactory
 import com.nexustools.genericui.android.AndroidPreferenceStoreImpl
 import com.nexustools.genericui.android.AndroidViewHandle
@@ -36,6 +37,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowToast
 
@@ -84,7 +86,10 @@ open class RoboElectricRunner(
             val instance = cls.getField("INSTANCE").get(null)
             val method = cls.getMethod(methodName)
             method.invoke(instance)
-        } catch (_: Throwable) {
+        } catch (_: ClassNotFoundException) {
+            return
+        } catch (e: ReflectiveOperationException) {
+            System.err.println("[RoboElectricRunner] Optional provider $className.$methodName failed: ${e.message}")
         }
     }
 
@@ -104,6 +109,9 @@ open class RoboElectricRunner(
         }
         if (GenericUI.activeFactory?.backendTarget != BackendTarget.Android) {
             GenericUI.initialize(AndroidNativeFactory())
+        }
+        if (isRobolectricRuntimeActive()) {
+            AndroidFrameClockProvider.installHostEnvironmentDefaultClock(RobolectricPacedAndroidFrameClock())
         }
         invokeOptionalProvider("com.nexustools.genericui.ext.gpu.mobile.MobileGpuProvider", "install")
         invokeOptionalProvider("com.nexustools.genericui.ext.imageprocessing.context2d.SystemGpuImageBuffer", "installFactory")
@@ -200,6 +208,7 @@ open class RoboElectricRunner(
         idleAndroidMainLooper(0L)
         layoutHostedRoot()
         idleAndroidMainLooper(16L)
+        layoutHostedRoot()
         return view
     }
 
@@ -286,14 +295,15 @@ open class RoboElectricRunner(
     }
 
     internal fun idleAndroidMainLooper(durationMs: Long) {
+        val looper = Looper.getMainLooper() ?: return
         try {
-            val looper = Looper.getMainLooper()
             val shadow = Shadows.shadowOf(looper)
             if (durationMs > 0L) {
                 shadow.idleFor(Duration.ofMillis(durationMs))
             }
             shadow.idle()
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("[RoboElectricRunner] idleAndroidMainLooper failed: ${e.message}")
         }
     }
 
@@ -302,7 +312,6 @@ open class RoboElectricRunner(
         super.pumpUiEvents(durationMs)
         idleAndroidMainLooper(0L)
         layoutHostedRoot()
-        idleAndroidMainLooper(0L)
     }
 
     override fun configureDisplay(
@@ -359,7 +368,8 @@ open class RoboElectricRunner(
         hostedWindowView = null
         try {
             hostedActivityController?.pause()?.stop()?.destroy()
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("[RoboElectricRunner] Failed destroying hosted activity controller: ${e.message}")
         }
         hostedActivityController = null
         super.closeVisualWindow()
@@ -372,30 +382,30 @@ open class RoboElectricRunner(
     internal fun resetPerTestAndroidState() {
         closeVisualWindow()
         Animator.cancelAllAnimations()
+        AndroidFrameClockProvider.reset()
         UiTimerScheduler.clearAllTimers()
         GenericUiThreading.flushAllQueues()
-        try {
-            ShadowToast.reset()
-        } catch (_: Throwable) {
-        }
-        try {
-            ShadowAlertDialog.reset()
-        } catch (_: Throwable) {
-        }
-        try {
-            ShadowDialog.reset()
-        } catch (_: Throwable) {
-        }
-        try {
+        resetShadowStep("ShadowToast.reset") { ShadowToast.reset() }
+        resetShadowStep("ShadowAlertDialog.reset") { ShadowAlertDialog.reset() }
+        resetShadowStep("ShadowDialog.reset") { ShadowDialog.reset() }
+        resetShadowStep("ShadowChoreographer.reset") { ShadowChoreographer.reset() }
+        resetShadowStep("Application shadow cleanup") {
             RuntimeEnvironment.getApplication()?.let { app ->
                 val appShadow = Shadows.shadowOf(app)
                 appShadow.clearNextStartedActivities()
                 appShadow.clearStartedServices()
                 appShadow.clearBroadcastIntents()
             }
-        } catch (_: Throwable) {
         }
         idleAndroidMainLooper(0L)
+    }
+
+    private inline fun resetShadowStep(label: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            System.err.println("[RoboElectricRunner] $label failed: ${e::class.simpleName}: ${e.message}")
+        }
     }
 
     companion object {
@@ -413,8 +423,9 @@ open class RoboElectricRunner(
                 descriptor.providerInstallers.forEach { installer -> installer() }
                 descriptor.resourceRegistryInstaller?.invoke()
             } catch (_: ClassNotFoundException) {
-            } catch (_: NoSuchFieldException) {
-            } catch (_: NoSuchMethodException) {
+                return
+            } catch (e: ReflectiveOperationException) {
+                System.err.println("[RoboElectricRunner] AppDescriptor $normalized installation failed: ${e::class.simpleName}: ${e.message}")
             }
         }
     }

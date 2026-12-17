@@ -46,7 +46,7 @@ private external fun wasmHasGenericUiHostBridge(): Boolean
         "    if (cbRes !== null) return cbRes; " +
         "    if (ret !== undefined && ret !== null) return String(ret); " +
         "  } " +
-        "} catch (_e) {} " +
+        "} catch (_e) { if (typeof console !== 'undefined' && console.warn) console.warn('[WebTestHostBridge] comm call failed:', _e); } " +
         "return null; " +
         "}"
 )
@@ -64,7 +64,7 @@ private external fun wasmCallCommunicationFunction(name: String, payloadJson: St
         "    const p = new URLSearchParams(window.location.search).get('runtime'); " +
         "    if (p) return String(p); " +
         "  } " +
-        "} catch (_e) {} " +
+        "} catch (_e) { if (typeof console !== 'undefined' && console.warn) console.warn('[WebTestHostBridge] runtime query param failed:', _e); } " +
         "return null; " +
         "}"
 )
@@ -116,7 +116,7 @@ private external fun wasmExtractPngBase64(json: String): String?
         "if (typeof api.getRequestedRuntime !== 'function') { " +
         "  api.getRequestedRuntime = () => { " +
         "    if (api.__requestedRuntime) return api.__requestedRuntime; " +
-        "    try { if (win.location && win.location.search) return new URLSearchParams(win.location.search).get('runtime'); } catch (_e) {} " +
+        "    try { if (win.location && win.location.search) return new URLSearchParams(win.location.search).get('runtime'); } catch (_e) { if (typeof console !== 'undefined' && console.warn) console.warn('[WebTestHostBridge] URLSearchParams read failed:', _e); } " +
         "    return null; " +
         "  }; " +
         "} " +

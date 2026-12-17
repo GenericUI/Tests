@@ -7,6 +7,10 @@ plugins {
     id("com.nexustools.knode.jest")
 }
 
+kjest {
+    allowSkipModifierSelfTests.set(true)
+}
+
 kotlin {
     jvm {
         compilerOptions {
@@ -55,7 +59,8 @@ kotlin {
                 "-lshell32",
                 "-luuid",
                 "-lwindowscodecs",
-                "-liphlpapi"
+                "-liphlpapi",
+                "-lmsimg32"
             )
         }
     }

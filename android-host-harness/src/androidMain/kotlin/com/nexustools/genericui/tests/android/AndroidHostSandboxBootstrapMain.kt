@@ -78,11 +78,13 @@ object AndroidHostSandboxBootstrapMain {
                         try {
                             try {
                                 env.tearDownApplication()
-                            } catch (_: Throwable) {
+                            } catch (e: Exception) {
+                                System.err.println("[AndroidHostSandboxBootstrap] Shutdown tearDownApplication failed: ${e.message}")
                             }
                             try {
                                 env.resetState()
-                            } catch (_: Throwable) {
+                            } catch (e: Exception) {
+                                System.err.println("[AndroidHostSandboxBootstrap] Shutdown resetState failed: ${e.message}")
                             }
                         } finally {
                             Thread.currentThread().contextClassLoader = hookPrevCl
@@ -94,7 +96,8 @@ object AndroidHostSandboxBootstrapMain {
                     setUpOk = true
                     try {
                         Runtime.getRuntime().addShutdownHook(shutdownHook)
-                    } catch (_: Throwable) {
+                    } catch (e: IllegalStateException) {
+                        System.err.println("[AndroidHostSandboxBootstrap] Unable to register shutdown hook: ${e.message}")
                     }
 
                     installRoboElectricJestEnvironmentIfPresent(
@@ -171,7 +174,8 @@ object AndroidHostSandboxBootstrapMain {
                     } finally {
                         try {
                             unregisterMethod.invoke(jestRegistryInstance, perTestIsolationEnv)
-                        } catch (_: Throwable) {
+                        } catch (e: Exception) {
+                            System.err.println("[AndroidHostSandboxBootstrap] Failed to unregister isolation env: ${e.message}")
                         }
                     }
                 } catch (t: Throwable) {
@@ -179,7 +183,8 @@ object AndroidHostSandboxBootstrapMain {
                 } finally {
                     try {
                         Runtime.getRuntime().removeShutdownHook(shutdownHook)
-                    } catch (_: Throwable) {
+                    } catch (e: IllegalStateException) {
+                        System.err.println("[AndroidHostSandboxBootstrap] Shutdown hook already in progress: ${e.message}")
                     }
                     if (setUpOk) {
                         try {
@@ -394,7 +399,8 @@ object AndroidHostSandboxBootstrapMain {
             if (!sandbox.isShutdown) {
                 try {
                     sandbox.shutdown()
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    System.err.println("[AndroidHostSandboxBootstrap] Sandbox shutdown failed: ${e::class.simpleName}: ${e.message}")
                 }
             }
         }

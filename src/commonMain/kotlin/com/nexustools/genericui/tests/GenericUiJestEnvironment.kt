@@ -6,6 +6,7 @@ import com.nexustools.knode.jest.dsl.JestSuiteNode
 import com.nexustools.knode.jest.dsl.JestTestContext
 import com.nexustools.knode.jest.runner.JestEnvironment
 import com.nexustools.knode.jest.runner.JestTestOutcome
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * `knode:jest` [JestEnvironment] that manages [JestElectricRunnerNativeImpl], `GenericUI.activeFactory`,
@@ -38,7 +39,9 @@ class GenericUiJestEnvironment(
     override suspend fun teardownSuite(suite: JestSuiteNode) {
         try {
             runnerImpl.closeVisualWindow()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            println("[GenericUiJestEnvironment] closeVisualWindow failed: ${t::class.simpleName}: ${t.message}")
         }
         savedRunner?.let { prev ->
             JestElectricNativeRegistry.register(prev)
@@ -67,7 +70,9 @@ class GenericUiJestEnvironment(
         JestTestScope.cleanupActiveContextScope(context)
         try {
             runnerImpl.resetPerTestState()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            println("[GenericUiJestEnvironment] resetPerTestState failed: ${t::class.simpleName}: ${t.message}")
         }
     }
 }

@@ -17,6 +17,7 @@ import com.nexustools.genericui.test.jestelectric.render.JestElectricSliderProgr
 import com.nexustools.genericui.test.jestelectric.render.JestElectricTextRenderUtil
 import com.nexustools.genericui.test.jestelectric.render.JestElectricToggleSelectionRenderUtil
 import com.nexustools.genericui.test.jestelectric.render.JestElectricWorkspaceWindowRenderUtil
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Software scene-graph rasterizer that renders a live GenericUI [Application] into an [ImageBuffer]
@@ -65,8 +66,8 @@ object JestElectricComponentSnapshotRenderer {
         height: Int = 800,
         backendTargetOverride: String? = null
     ): SnapshotRenderScene {
-        val w = width.coerceAtLeast(320)
-        val h = height.coerceAtLeast(240)
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
         val buf = ImageBuffer(w, h)
         val ctx = JestElectricRenderContext.fromApplication(
             app = app,
@@ -88,7 +89,9 @@ object JestElectricComponentSnapshotRenderer {
         if (activeFrag == null && app is FragmentApplication) {
             try {
                 app.onCreateMainFragment()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                println("[JestElectricSnapshot] onCreateMainFragment failed: ${e::class.simpleName}: ${e.message}")
             }
         }
         val rootFrag = (app as? FragmentApplication)?.currentFragment

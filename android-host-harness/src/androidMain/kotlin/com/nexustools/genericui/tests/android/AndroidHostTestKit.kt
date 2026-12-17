@@ -27,10 +27,12 @@ import java.time.Duration
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.shadows.ShadowViewRootImpl
 
 /**
  * Robolectric-free public host test kit exposing Android Robolectric environment, controller,
@@ -43,6 +45,11 @@ object AndroidHostTestKit {
 
     fun setQualifiers(qualifiers: String) {
         RuntimeEnvironment.setQualifiers(qualifiers)
+    }
+
+    fun dispatchWindowResized(activity: Activity) {
+        val viewRoot = activity.window?.decorView?.parent ?: return
+        Shadow.extract<ShadowViewRootImpl>(viewRoot).callDispatchResized()
     }
 
     fun <T : Activity> buildActivity(
@@ -96,7 +103,10 @@ object AndroidHostTestKit {
             if (field.getLong(choreographer) < nowNanos) {
                 field.setLong(choreographer, nowNanos)
             }
-        } catch (_: Throwable) {
+        } catch (e: ReflectiveOperationException) {
+            System.err.println("[AndroidHostTestKit] Unable to prime Choreographer frame time: ${e.message}")
+        } catch (e: SecurityException) {
+            System.err.println("[AndroidHostTestKit] Unable to prime Choreographer frame time: ${e.message}")
         }
     }
 

@@ -19,6 +19,7 @@ import com.nexustools.knode.jest.runner.JestTestOutcome
 import com.nexustools.knode.jest.runner.JestTestStatus
 import java.util.function.Function
 import java.util.function.Supplier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.robolectric.internal.AndroidSandbox
@@ -239,7 +240,9 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
                         JestTestScope.cleanupActiveContextScope(context)
                         try {
                             activeRunner.resetPerTestAndroidState()
-                        } catch (_: Throwable) {
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            System.err.println("[RobolectricSandboxedSuiteExecutor] teardownTest reset failed: ${t::class.simpleName}: ${t.message}")
                         }
                     }
                 }
@@ -320,7 +323,9 @@ class RobolectricSandboxedSuiteExecutor : Function<Array<Any?>, Any?> {
             } finally {
                 try {
                     runnerImpl?.resetPerTestAndroidState()
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    System.err.println("[RobolectricSandboxedSuiteExecutor] finally reset failed: ${t::class.simpleName}: ${t.message}")
                 }
                 val prev = savedFactory
                 if (prev != null) {

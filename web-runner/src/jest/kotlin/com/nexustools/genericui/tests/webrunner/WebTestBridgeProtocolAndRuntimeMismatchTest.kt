@@ -108,6 +108,7 @@ val webTestBridgeAndRuntimeMismatchSuite: JestSuiteNode = jestSuite("WebTestBrid
                   <meta charset="UTF-8">
                   <script>
                     window.__line1HasGenericUiTest = typeof window.genericUiTest === 'object' && window.genericUiTest !== null;
+                    window.__line1DeferMainRunner = window.__KJEST_DEFER_MAIN_RUNNER__ === true;
                     window.__line1HasCommFn = typeof window.genericUi === 'object' && typeof window.genericUi.callCommunicationFunction === 'function';
                     window.__line1Requested = window.genericUiTest ? window.genericUiTest.getRequestedRuntime() : null;
                   </script>
@@ -127,6 +128,7 @@ val webTestBridgeAndRuntimeMismatchSuite: JestSuiteNode = jestSuite("WebTestBrid
                       api.dispatchKey('keydown', 'Enter', 'Enter', 13);
 
                       var ok = window.__line1HasGenericUiTest &&
+                        window.__line1DeferMainRunner &&
                         window.__line1HasCommFn &&
                         window.__line1Requested === 'js' &&
                         api.getActiveRuntime() === 'js' &&

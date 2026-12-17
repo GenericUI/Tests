@@ -191,7 +191,11 @@ class WebTestExecutionSession(
                 }
 
                 if (!impl.workerSession.isLoading()) {
-                    runCatching { impl.workerSession.tickAnimation(16f) }
+                    try {
+                        impl.workerSession.tickAnimation(16f)
+                    } catch (e: Exception) {
+                        System.err.println("[web-runner] tickAnimation failed: ${e::class.simpleName}: ${e.message}")
+                    }
                 }
                 if (options.visual) {
                     SwingUtilities.invokeLater { frame?.repaint() }
@@ -202,10 +206,20 @@ class WebTestExecutionSession(
             val discoveredSuiteCount = if (timedOut) {
                 0
             } else {
-                runCatching { queryDiscoveredSuiteCount(impl) }.getOrDefault(0)
+                try {
+                    queryDiscoveredSuiteCount(impl)
+                } catch (e: Exception) {
+                    System.err.println("[web-runner] queryDiscoveredSuiteCount failed: ${e::class.simpleName}: ${e.message}")
+                    0
+                }
             }
             val rawJsCoverageJson = if (options.coverageDir != null) {
-                runCatching { queryJsCoverageJson(impl) }.getOrNull()
+                try {
+                    queryJsCoverageJson(impl)
+                } catch (e: Exception) {
+                    System.err.println("[web-runner] queryJsCoverageJson failed: ${e::class.simpleName}: ${e.message}")
+                    null
+                }
             } else {
                 null
             }
@@ -221,19 +235,14 @@ class WebTestExecutionSession(
             val xmlFiles = collectEmittedXmlFiles(junitDir)
             val runtimeVerified = boundProtocol.activeRuntime == options.runtime && boundProtocol.runtimeMismatchError == null
             val exitCode = if (report.allPassed && runtimeVerified && xmlFiles.isNotEmpty()) 0 else 1
-            val coverageSummaryFile = options.coverageDir?.let { dirPath ->
-                runCatching {
-                    writeWebCoverageSummary(
-                        coverageDirPath = dirPath,
-                        runtime = options.runtime,
-                        report = report,
-                        discoveredSuiteCount = discoveredSuiteCount,
-                        activeRuntime = boundProtocol.activeRuntime,
-                        runtimeVerified = runtimeVerified,
-                        rawJsCoverageJson = rawJsCoverageJson
-                    )
-                }.getOrNull()
-            }
+            val coverageSummaryFile = writeCoverageSummarySafe(
+                coverageDir = options.coverageDir,
+                report = report,
+                discoveredSuiteCount = discoveredSuiteCount,
+                activeRuntime = boundProtocol.activeRuntime,
+                runtimeVerified = runtimeVerified,
+                rawJsCoverageJson = rawJsCoverageJson
+            )
 
             return SessionResult(
                 report = report,
@@ -253,19 +262,14 @@ class WebTestExecutionSession(
             )
             emitReports(report, junitDir)
             val xmlFiles = collectEmittedXmlFiles(junitDir)
-            val coverageSummaryFile = options.coverageDir?.let { dirPath ->
-                runCatching {
-                    writeWebCoverageSummary(
-                        coverageDirPath = dirPath,
-                        runtime = options.runtime,
-                        report = report,
-                        discoveredSuiteCount = 0,
-                        activeRuntime = activeProtocol.activeRuntime,
-                        runtimeVerified = false,
-                        rawJsCoverageJson = null
-                    )
-                }.getOrNull()
-            }
+            val coverageSummaryFile = writeCoverageSummarySafe(
+                coverageDir = options.coverageDir,
+                report = report,
+                discoveredSuiteCount = 0,
+                activeRuntime = activeProtocol.activeRuntime,
+                runtimeVerified = false,
+                rawJsCoverageJson = null
+            )
             return SessionResult(
                 report = report,
                 exitCode = 1,
@@ -274,20 +278,54 @@ class WebTestExecutionSession(
                 coverageSummaryFile = coverageSummaryFile
             )
         } finally {
-            runCatching { activeProtocol.close() }
-            runCatching { webView?.dispose() }
+            closeSafely("activeProtocol") { activeProtocol.close() }
+            closeSafely("webView") { webView?.dispose() }
             if (frame != null) {
-                runCatching {
-                    SwingUtilities.invokeAndWait { frame.dispose() }
-                }
+                closeSafely("frame") { SwingUtilities.invokeAndWait { frame.dispose() } }
             }
-            runCatching { server?.close() }
+            closeSafely("server") { server?.close() }
             SwingApplicationImpl.interactiveSwingGuiEnabled = prevInteractiveSwing
             if (prevFactory != null) {
                 GenericUI.initialize(prevFactory)
             } else {
                 GenericUI.activeFactory = null
             }
+        }
+    }
+
+    private fun closeSafely(label: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (ie: InterruptedException) {
+            Thread.currentThread().interrupt()
+            System.err.println("[web-runner] Cleanup interrupted for $label: ${ie.message}")
+        } catch (e: Exception) {
+            System.err.println("[web-runner] Cleanup failed for $label: ${e::class.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun writeCoverageSummarySafe(
+        coverageDir: String?,
+        report: JestRunReport,
+        discoveredSuiteCount: Int,
+        activeRuntime: String?,
+        runtimeVerified: Boolean,
+        rawJsCoverageJson: String?
+    ): File? {
+        val dirPath = coverageDir ?: return null
+        return try {
+            writeWebCoverageSummary(
+                coverageDirPath = dirPath,
+                runtime = options.runtime,
+                report = report,
+                discoveredSuiteCount = discoveredSuiteCount,
+                activeRuntime = activeRuntime,
+                runtimeVerified = runtimeVerified,
+                rawJsCoverageJson = rawJsCoverageJson
+            )
+        } catch (e: Exception) {
+            System.err.println("[web-runner] writeWebCoverageSummary failed: ${e::class.simpleName}: ${e.message}")
+            null
         }
     }
 
@@ -331,7 +369,7 @@ class WebTestExecutionSession(
     private fun queryJsCoverageJson(webView: SwingAlienNjsWebViewImpl): String? {
         val raw = evalJsWithTimeout(
             webView,
-            "(function() { try { if (typeof window !== 'undefined' && window.__coverage__ && typeof window.__coverage__ === 'object') { return JSON.stringify(window.__coverage__); } } catch (_e) {} return ''; })()"
+            "(function() { try { if (typeof window !== 'undefined' && window.__coverage__ && typeof window.__coverage__ === 'object') { return JSON.stringify(window.__coverage__); } } catch (_e) { if (typeof console !== 'undefined' && console.warn) console.warn('[web-runner] coverage read failed:', _e); } return ''; })()"
         ) ?: return null
         return raw.trim().takeIf { it.isNotEmpty() }
     }

@@ -13,6 +13,7 @@ import com.nexustools.genericui.component.lazy.TreeView
 import com.nexustools.genericui.component.overlay.Popover
 import com.nexustools.genericui.component.overlay.Tooltip
 import com.nexustools.genericui.core.AbstractComponent
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -290,10 +291,7 @@ object JestElectricDataDisplayRenderUtil {
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, ctx.bgCard)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, ctx.borderSubtle, 1)
         if (list.children.isEmpty() && list.totalItemCount > 0) {
-            try {
-                list.refreshLazyViewport()
-            } catch (_: Throwable) {
-            }
+            refreshViewportSafely("LazyList") { list.refreshLazyViewport() }
         }
         val items = list.children.filter { it.isVisible }
         val rowH = list.estimatedItemExtentPx.roundToInt().coerceIn(28, 56)
@@ -320,10 +318,7 @@ object JestElectricDataDisplayRenderUtil {
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, ctx.bgCard)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, ctx.borderSubtle, 1)
         if (row.children.isEmpty() && row.totalItemCount > 0) {
-            try {
-                row.refreshLazyViewport()
-            } catch (_: Throwable) {
-            }
+            refreshViewportSafely("LazyRow") { row.refreshLazyViewport() }
         }
         val items = row.children.filter { it.isVisible }
         val itemW = row.estimatedItemExtentPx.roundToInt().coerceIn(56, 180)
@@ -347,10 +342,7 @@ object JestElectricDataDisplayRenderUtil {
         JestElectricControlTintRenderUtil.fillRect(ctx.buffer, x, y, w, h, ctx.bgCard)
         JestElectricControlTintRenderUtil.drawRectBorder(ctx.buffer, x, y, w, h, ctx.borderSubtle, 1)
         if (grid.children.isEmpty()) {
-            try {
-                grid.refreshLazyViewport()
-            } catch (_: Throwable) {
-            }
+            refreshViewportSafely("LazyGrid") { grid.refreshLazyViewport() }
         }
         // Honor adaptive minColumnWidthPx so columns never crush below readable width
         val minColW = (grid.getAttribute("data-min-column-width-px")?.toIntOrNull() ?: 140).coerceAtLeast(48)
@@ -537,6 +529,15 @@ object JestElectricDataDisplayRenderUtil {
                 depth = depth + 1,
                 gap = 4
             )
+        }
+    }
+
+    private inline fun refreshViewportSafely(kind: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            println("[JestElectricDataDisplayRenderUtil] $kind refreshLazyViewport failed: ${e::class.simpleName}: ${e.message}")
         }
     }
 }

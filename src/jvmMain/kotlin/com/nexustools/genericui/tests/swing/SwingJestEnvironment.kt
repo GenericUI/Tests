@@ -10,6 +10,7 @@ import com.nexustools.knode.jest.dsl.JestSuiteNode
 import com.nexustools.knode.jest.dsl.JestTestContext
 import com.nexustools.knode.jest.runner.JestEnvironment
 import com.nexustools.knode.jest.runner.JestTestOutcome
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * `knode:jest` [JestEnvironment] that sets up and tears down the Java Swing
@@ -46,7 +47,9 @@ class SwingJestEnvironment(
     override suspend fun teardownSuite(suite: JestSuiteNode) {
         try {
             runnerImpl?.closeVisualWindow()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            System.err.println("[SwingJestEnvironment] closeVisualWindow failed: ${t::class.simpleName}: ${t.message}")
         }
         GenericUiThreading.flushAllQueues()
         SwingApplicationImpl.interactiveSwingGuiEnabled = previousInteractiveSetting

@@ -12,6 +12,7 @@ import com.nexustools.knode.jest.dsl.JestSuiteNode
 import com.nexustools.knode.jest.dsl.JestTestContext
 import com.nexustools.knode.jest.runner.JestEnvironment
 import com.nexustools.knode.jest.runner.JestTestOutcome
+import kotlin.coroutines.cancellation.CancellationException
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.internal.AndroidSandbox
 import org.robolectric.manifest.AndroidManifest
@@ -52,10 +53,7 @@ class RoboElectricJestEnvironment(
 
     override suspend fun teardownSuite(suite: JestSuiteNode) {
         if (RobolectricJestSandbox.isInsideSandbox()) {
-            try {
-                runner?.resetPerTestAndroidState()
-            } catch (_: Throwable) {
-            }
+            resetRunnerStateSafely(runner)
             runner = null
             return
         }
@@ -103,11 +101,7 @@ class RoboElectricJestEnvironment(
     override suspend fun teardownTest(context: JestTestContext, outcome: JestTestOutcome?) {
         if (RobolectricJestSandbox.isInsideSandbox()) {
             JestTestScope.cleanupActiveContextScope(context)
-            try {
-                (runner ?: (JestElectricNativeRegistry.current() as? RoboElectricRunner))
-                    ?.resetPerTestAndroidState()
-            } catch (_: Throwable) {
-            }
+            resetRunnerStateSafely(runner ?: (JestElectricNativeRegistry.current() as? RoboElectricRunner))
             return
         }
 
@@ -149,7 +143,7 @@ class RoboElectricJestEnvironment(
             if (appCtx != null) {
                 AndroidViewHandle.activeContext = appCtx
                 AndroidPreferenceStoreImpl.applicationContext = appCtx
-                runCatching {
+                try {
                     val cm = appCtx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
                     val activeNet = cm?.activeNetwork
                     if (cm != null && activeNet != null) {
@@ -161,6 +155,9 @@ class RoboElectricJestEnvironment(
                         shadowCaps.addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                         shadowCm.setNetworkCapabilities(activeNet, caps)
                     }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    System.err.println("[RoboElectricJestEnvironment] Failed to configure network capabilities: ${e.message}")
                 }
             }
             val current = JestElectricNativeRegistry.current()
@@ -210,22 +207,26 @@ class RoboElectricJestEnvironment(
             suiteNode.addHook(
                 JestLifecycleHook(JestLifecyclePhase.AFTER_EACH, perTestTimeoutMs) {
                     JestTestScope.cleanupActiveContextScope()
-                    try {
-                        activeRunner?.resetPerTestAndroidState()
-                    } catch (_: Throwable) {
-                    }
+                    resetRunnerStateSafely(activeRunner)
                 }
             )
             suiteNode.addHook(
                 JestLifecycleHook(JestLifecyclePhase.AFTER_ALL, perTestTimeoutMs) {
-                    try {
-                        activeRunner?.resetPerTestAndroidState()
-                    } catch (_: Throwable) {
-                    }
+                    resetRunnerStateSafely(activeRunner)
                     GenericUI.activeFactory = null
                     activeRunner = null
                 }
             )
+        }
+
+        private fun resetRunnerStateSafely(target: RoboElectricRunner?) {
+            if (target == null) return
+            try {
+                target.resetPerTestAndroidState()
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                System.err.println("[RoboElectricJestEnvironment] resetPerTestAndroidState failed: ${t::class.simpleName}: ${t.message}")
+            }
         }
     }
 }

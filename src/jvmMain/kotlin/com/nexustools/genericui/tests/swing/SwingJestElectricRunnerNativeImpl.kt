@@ -110,7 +110,11 @@ class SwingJestElectricRunnerNativeImpl(
                     winImpl.jFrame?.isVisible = false
                     winImpl.jFrame?.dispose()
                 }
-            } catch (_: Throwable) {
+            } catch (ie: InterruptedException) {
+                Thread.currentThread().interrupt()
+                System.err.println("[SwingJestElectricRunnerNativeImpl] closeVisualWindow interrupted: ${ie.message}")
+            } catch (e: Exception) {
+                System.err.println("[SwingJestElectricRunnerNativeImpl] closeVisualWindow failed: ${e::class.simpleName}: ${e.message}")
             }
         }
     }
@@ -313,9 +317,9 @@ class SwingJestElectricRunnerNativeImpl(
                 descriptor.providerInstallers.forEach { installer -> installer() }
                 descriptor.resourceRegistryInstaller?.invoke()
             } catch (_: ClassNotFoundException) {
-                // Non-app library modules do not generate a Swing app descriptor.
-            } catch (_: NoSuchFieldException) {
-            } catch (_: NoSuchMethodException) {
+                return
+            } catch (e: ReflectiveOperationException) {
+                System.err.println("[SwingJestElectricRunnerNativeImpl] AppDescriptor $normalized installation failed: ${e::class.simpleName}: ${e.message}")
             }
         }
     }

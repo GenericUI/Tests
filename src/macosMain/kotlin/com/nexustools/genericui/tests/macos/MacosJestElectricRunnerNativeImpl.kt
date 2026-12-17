@@ -116,6 +116,9 @@ class MacosJestElectricRunnerNativeImpl(
         }
         MacosApplicationNativeImpl.interactiveMacosGuiEnabled = visualWindowEnabled
         MacosNativeWindowHost.visualTestMode = visualWindowEnabled
+        if (visualWindowEnabled) {
+            MacosNativeWindowHost.ensureHooksInstalled()
+        }
     }
 
     override fun launchVisualWindowForApp(app: Application, suiteName: String) {

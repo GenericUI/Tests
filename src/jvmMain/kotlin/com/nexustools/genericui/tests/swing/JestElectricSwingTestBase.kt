@@ -28,7 +28,8 @@ abstract class JestElectricSwingTestBase(
         if (::swingRunnerImpl.isInitialized) {
             try {
                 swingRunnerImpl.closeVisualWindow()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                System.err.println("[JestElectricSwingTestBase] closeVisualWindow failed: ${e.message}")
             }
         }
         GenericUiThreading.flushAllQueues()

@@ -358,7 +358,7 @@ internal actual object WebTestHostBridge {
                 "if (typeof api.getRequestedRuntime !== 'function') {" +
                 "  api.getRequestedRuntime = function() {" +
                 "    if (api.__requestedRuntime) return api.__requestedRuntime;" +
-                "    try { if (win.location && win.location.search) return new URLSearchParams(win.location.search).get('runtime'); } catch (_e) {}" +
+                "    try { if (win.location && win.location.search) return new URLSearchParams(win.location.search).get('runtime'); } catch (_e) { if (typeof console !== 'undefined' && console.warn) console.warn('[WebTestHostBridge] URLSearchParams read failed:', _e); }" +
                 "    return null;" +
                 "  };" +
                 "}" +

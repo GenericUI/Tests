@@ -230,7 +230,8 @@ class RoboElectricContext(
         try {
             val shadowTitle = Shadows.shadowOf(dialog).title?.toString()
             if (!shadowTitle.isNullOrEmpty()) return shadowTitle
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("[RoboElectricContext] Failed reading shadow dialog title: ${e.message}")
         }
         try {
             val titleId = dialog.context.resources.getIdentifier("alertTitle", "id", "android")
@@ -239,35 +240,35 @@ class RoboElectricContext(
                 val txt = tv?.text?.toString()
                 if (!txt.isNullOrEmpty()) return txt
             }
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("[RoboElectricContext] Failed reading alertTitle view: ${e.message}")
         }
         try {
             val mAlert = ReflectionHelpers.getField<Any?>(dialog, "mAlert")
             val mTitle = mAlert?.let { ReflectionHelpers.getField<CharSequence?>(it, "mTitle") }?.toString()
             if (!mTitle.isNullOrEmpty()) return mTitle
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("[RoboElectricContext] Failed reading mAlert.mTitle reflectively: ${e.message}")
         }
         return null
     }
 
     override fun clearRecordedState() {
-        try {
-            ShadowToast.reset()
-        } catch (_: Throwable) {
-        }
-        try {
-            ShadowAlertDialog.reset()
-        } catch (_: Throwable) {
-        }
-        try {
-            ShadowDialog.reset()
-        } catch (_: Throwable) {
-        }
-        try {
+        resetStep("ShadowToast.reset") { ShadowToast.reset() }
+        resetStep("ShadowAlertDialog.reset") { ShadowAlertDialog.reset() }
+        resetStep("ShadowDialog.reset") { ShadowDialog.reset() }
+        resetStep("shadowApplication.clearRecordedIntents") {
             shadowApplication.clearNextStartedActivities()
             shadowApplication.clearStartedServices()
             shadowApplication.clearBroadcastIntents()
-        } catch (_: Throwable) {
+        }
+    }
+
+    private inline fun resetStep(label: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            System.err.println("[RoboElectricContext] $label failed: ${e::class.simpleName}: ${e.message}")
         }
     }
 

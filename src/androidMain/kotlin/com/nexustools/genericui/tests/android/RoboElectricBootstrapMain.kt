@@ -47,11 +47,13 @@ object RoboElectricBootstrapMain {
                         try {
                             try {
                                 env.tearDownApplication()
-                            } catch (_: Throwable) {
+                            } catch (e: Exception) {
+                                System.err.println("[RoboElectricBootstrap] Shutdown tearDownApplication failed: ${e.message}")
                             }
                             try {
                                 env.resetState()
-                            } catch (_: Throwable) {
+                            } catch (e: Exception) {
+                                System.err.println("[RoboElectricBootstrap] Shutdown resetState failed: ${e.message}")
                             }
                         } finally {
                             Thread.currentThread().contextClassLoader = hookPrevCl
@@ -63,7 +65,8 @@ object RoboElectricBootstrapMain {
                     setUpOk = true
                     try {
                         Runtime.getRuntime().addShutdownHook(shutdownHook)
-                    } catch (_: Throwable) {
+                    } catch (e: IllegalStateException) {
+                        System.err.println("[RoboElectricBootstrap] Unable to register shutdown hook: ${e.message}")
                     }
 
                     RoboElectricJestEnvironment.installInCurrentSandbox(
@@ -138,7 +141,8 @@ object RoboElectricBootstrapMain {
                     } finally {
                         try {
                             unregisterMethod.invoke(jestRegistryInstance, perTestIsolationEnv)
-                        } catch (_: Throwable) {
+                        } catch (e: Exception) {
+                            System.err.println("[RoboElectricBootstrap] Failed to unregister isolation env: ${e.message}")
                         }
                     }
                 } catch (t: Throwable) {
@@ -146,7 +150,8 @@ object RoboElectricBootstrapMain {
                 } finally {
                     try {
                         Runtime.getRuntime().removeShutdownHook(shutdownHook)
-                    } catch (_: Throwable) {
+                    } catch (e: IllegalStateException) {
+                        System.err.println("[RoboElectricBootstrap] Shutdown hook already in progress: ${e.message}")
                     }
                     if (setUpOk) {
                         try {

@@ -5,12 +5,16 @@ import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.enums.system.BackendTarget
 import com.nexustools.genericui.event.InputFocusManager
+import com.nexustools.genericui.event.KeyEvent
+import com.nexustools.genericui.event.PointerEvent
 import com.nexustools.genericui.event.PopupMouseCaptureManager
+import com.nexustools.genericui.event.WheelEvent
 import com.nexustools.knode.jest.dsl.JestTestContext
 import com.nexustools.knode.jest.expect.ExpectFactory
 import com.nexustools.knode.jest.mock.FakeTimersController
 import com.nexustools.knode.jest.mock.JestController
 import com.nexustools.knode.runtime.KNodePlatformLock
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Receiver scope for individual `test(...)` / `it(...)` blocks (and `beforeEach` / `afterEach`
@@ -149,6 +153,83 @@ class JestTestScope(
         runnerImpl.pumpUiEvents(durationMs)
     }
 
+    private fun requireDefaultRunner(): DefaultJestElectricRunnerNativeImpl =
+        (runnerImpl as? DefaultJestElectricRunnerNativeImpl)
+            ?: DefaultJestElectricRunnerNativeImpl()
+
+    fun dispatchPointerDown(
+        target: AbstractComponent,
+        event: PointerEvent,
+        app: Application? = activeAppControllers.lastOrNull()?.app,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = requireDefaultRunner().dispatchComponentPointerDown(target, event, app, viewportW, viewportH)
+
+    fun dispatchPointerMove(
+        target: AbstractComponent,
+        event: PointerEvent,
+        app: Application? = activeAppControllers.lastOrNull()?.app,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = requireDefaultRunner().dispatchComponentPointerMove(target, event, app, viewportW, viewportH)
+
+    fun dispatchPointerUp(
+        target: AbstractComponent,
+        event: PointerEvent,
+        app: Application? = activeAppControllers.lastOrNull()?.app,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = requireDefaultRunner().dispatchComponentPointerUp(target, event, app, viewportW, viewportH)
+
+    fun dispatchBubblingClick(
+        target: AbstractComponent,
+        app: Application? = activeAppControllers.lastOrNull()?.app,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = requireDefaultRunner().dispatchComponentClick(target, app, viewportW, viewportH)
+
+    fun dispatchDoubleClick(
+        target: AbstractComponent,
+        app: Application? = activeAppControllers.lastOrNull()?.app,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = requireDefaultRunner().dispatchComponentDoubleClick(target, app, viewportW, viewportH)
+
+    fun dispatchContextMenu(
+        target: AbstractComponent,
+        event: PointerEvent,
+        app: Application? = activeAppControllers.lastOrNull()?.app,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = requireDefaultRunner().dispatchComponentContextMenu(target, event, app, viewportW, viewportH)
+
+    fun dispatchWheel(
+        target: AbstractComponent,
+        event: WheelEvent,
+        app: Application? = activeAppControllers.lastOrNull()?.app,
+        viewportW: Int = 1280,
+        viewportH: Int = 800
+    ): Boolean = requireDefaultRunner().dispatchComponentWheel(target, event, app, viewportW, viewportH)
+
+    fun dispatchKeyDown(target: AbstractComponent, event: KeyEvent): Boolean =
+        requireDefaultRunner().dispatchComponentKeyDown(target, event)
+
+    fun dispatchKeyUp(target: AbstractComponent, event: KeyEvent): Boolean =
+        requireDefaultRunner().dispatchComponentKeyUp(target, event)
+
+    fun dispatchPointerEnter(target: AbstractComponent, event: PointerEvent = PointerEvent()): Boolean =
+        requireDefaultRunner().dispatchComponentPointerEnter(target, event)
+
+    fun dispatchPointerLeave(target: AbstractComponent, event: PointerEvent = PointerEvent()): Boolean =
+        requireDefaultRunner().dispatchComponentPointerLeave(target, event)
+
+    fun dispatchFocus(target: AbstractComponent): Boolean =
+        runnerImpl.performNativeFocus(target)
+
+    fun dispatchBlur(target: AbstractComponent) {
+        requireDefaultRunner().dispatchComponentBlur(target)
+    }
+
     /**
      * Advances `knode:jest` [FakeTimersController] (when enabled), fragment timers
      * (`setTimeout` / `setInterval`), `Animator`, and UI event pumps synchronously by [deltaMs].
@@ -281,14 +362,18 @@ class JestTestScope(
         for (fragController in activeFragmentControllers.asReversed()) {
             try {
                 fragController.destroy()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                println("[JestTestScope] fragmentController.destroy failed: ${e::class.simpleName}: ${e.message}")
             }
         }
         activeFragmentControllers.clear()
         for (appController in activeAppControllers.asReversed()) {
             try {
                 appController.destroy()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                println("[JestTestScope] appController.destroy failed: ${e::class.simpleName}: ${e.message}")
             }
         }
         activeAppControllers.clear()

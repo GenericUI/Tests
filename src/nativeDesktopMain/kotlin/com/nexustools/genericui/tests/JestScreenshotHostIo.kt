@@ -2,6 +2,9 @@
 
 package com.nexustools.genericui.tests
 
+import com.nexustools.knode.exception.KNodeSystemException
+import com.nexustools.knode.model.KNodeFsMkdirOptions
+import com.nexustools.knode.modules.fs.KNodeFs
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.allocArray
@@ -15,7 +18,6 @@ import platform.posix.fclose
 import platform.posix.fopen
 import platform.posix.fwrite
 import platform.posix.getcwd
-import platform.posix.system
 
 actual object JestScreenshotHostIo {
     actual fun currentWorkingDirectory(): String = memScoped {
@@ -28,12 +30,12 @@ actual object JestScreenshotHostIo {
 
     actual fun mkdirs(path: String): Boolean {
         if (pathExists(path)) return true
-        val norm = path.replace('\\', '/')
-        val winCmd = "cmd /c if not exist \"${norm.replace('/', '\\')}\" mkdir \"${norm.replace('/', '\\')}\" >nul 2>nul"
-        if (system(winCmd) == 0 && pathExists(path)) return true
-        val posixCmd = "mkdir -p \"$norm\" >/dev/null 2>&1"
-        system(posixCmd)
-        return pathExists(path)
+        return try {
+            KNodeFs.mkdirSync(path, KNodeFsMkdirOptions(recursive = true))
+            pathExists(path)
+        } catch (_: KNodeSystemException) {
+            false
+        }
     }
 
     actual fun writeBytes(path: String, bytes: ByteArray): Boolean {
@@ -44,12 +46,14 @@ actual object JestScreenshotHostIo {
         }
         val fp = fopen(path, "wb") ?: return false
         return try {
-            if (bytes.isNotEmpty()) {
-                bytes.usePinned { pinned ->
+            if (bytes.isEmpty()) {
+                true
+            } else {
+                val written = bytes.usePinned { pinned ->
                     fwrite(pinned.addressOf(0), 1u, bytes.size.toULong(), fp)
                 }
+                written == bytes.size.toULong()
             }
-            true
         } finally {
             fclose(fp)
         }

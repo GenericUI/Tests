@@ -119,7 +119,8 @@ val swingJestElectricRunnerSuite: JestSuiteNode = jestSuite("SwingJestElectricRu
         } finally {
             try {
                 swingRunnerImpl.closeVisualWindow()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                System.err.println("[SwingJestElectricRunnerTest] closeVisualWindow failed: ${e.message}")
             }
         }
     }

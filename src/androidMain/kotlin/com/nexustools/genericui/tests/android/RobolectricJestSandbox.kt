@@ -400,7 +400,8 @@ object RobolectricJestSandbox {
         if (shouldShutdown && !env.sandbox.isShutdown) {
             try {
                 env.sandbox.shutdown()
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                System.err.println("[RobolectricJestSandbox] Sandbox shutdown failed: ${e::class.simpleName}: ${e.message}")
             }
         }
     }

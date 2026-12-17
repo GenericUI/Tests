@@ -3,6 +3,7 @@ package com.nexustools.genericui.tests.webrunner
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.File
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.URLDecoder
@@ -103,7 +104,7 @@ class WebTestStaticHttpServer(rootDir: File) : AutoCloseable {
                 }
             }
         } catch (t: Throwable) {
-            runCatching {
+            try {
                 sendText(
                     exchange,
                     500,
@@ -111,6 +112,8 @@ class WebTestStaticHttpServer(rootDir: File) : AutoCloseable {
                     "text/plain; charset=utf-8",
                     sendBody = true
                 )
+            } catch (sendErr: IOException) {
+                System.err.println("[web-runner] Failed to send 500 response: ${sendErr.message}")
             }
         } finally {
             exchange.close()

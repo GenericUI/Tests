@@ -269,14 +269,12 @@ class WebTestBridgeProtocol(
                 val y = (json["y"]?.asDouble(0.0) ?: 0.0).toFloat()
                 val button = json["button"]?.asInt(0) ?: 0
                 // Enqueue off the host IPC reply path: worker JS blocks on RES_BRIDGE_CALL before its loop can handle CMD_* input.
-                workerCommandExecutor.execute {
-                    runCatching {
-                        if (kind.equals("click", ignoreCase = true)) {
-                            wv.workerSession.dispatchPointerEventSmart("down", x, y, button)
-                            wv.workerSession.dispatchPointerEventSmart("up", x, y, button)
-                        } else {
-                            wv.workerSession.dispatchPointerEventSmart(kind, x, y, button)
-                        }
+                dispatchWorkerCommand("input.pointer") {
+                    if (kind.equals("click", ignoreCase = true)) {
+                        wv.workerSession.dispatchPointerEventSmart("down", x, y, button)
+                        wv.workerSession.dispatchPointerEventSmart("up", x, y, button)
+                    } else {
+                        wv.workerSession.dispatchPointerEventSmart(kind, x, y, button)
                     }
                 }
             }
@@ -285,8 +283,8 @@ class WebTestBridgeProtocol(
                 val y = (json["y"]?.asDouble(0.0) ?: 0.0).toFloat()
                 val dx = (json["deltaX"]?.asDouble(0.0) ?: 0.0).toFloat()
                 val dy = (json["deltaY"]?.asDouble(0.0) ?: 0.0).toFloat()
-                workerCommandExecutor.execute {
-                    runCatching { wv.workerSession.dispatchWheelEventSmart(x, y, dx, dy) }
+                dispatchWorkerCommand("input.wheel") {
+                    wv.workerSession.dispatchWheelEventSmart(x, y, dx, dy)
                 }
             }
             "key" -> {
@@ -299,8 +297,8 @@ class WebTestBridgeProtocol(
                 val alt = json["alt"]?.asBoolean(false) ?: false
                 val meta = json["meta"]?.asBoolean(false) ?: false
                 val text = json["text"]?.asString().orEmpty()
-                workerCommandExecutor.execute {
-                    runCatching { wv.workerSession.dispatchKeyEventSmart(kind, key, code, keyCode, shift, ctrl, alt, meta, text) }
+                dispatchWorkerCommand("input.key") {
+                    wv.workerSession.dispatchKeyEventSmart(kind, key, code, keyCode, shift, ctrl, alt, meta, text)
                 }
             }
             else -> return "{\"ok\":false,\"error\":\"Unsupported input type '$type'\"}"
@@ -308,14 +306,24 @@ class WebTestBridgeProtocol(
         return "{\"ok\":true}"
     }
 
+    private fun dispatchWorkerCommand(actionName: String, block: () -> Unit) {
+        workerCommandExecutor.execute {
+            try {
+                block()
+            } catch (ie: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (e: Exception) {
+                System.err.println("[web-runner] $actionName failed: ${e::class.simpleName}: ${e.message}")
+            }
+        }
+    }
+
     private fun handleViewportCall(payloadJson: String): String {
         val wv = webView ?: return "{\"ok\":false,\"error\":\"WebView unavailable\"}"
         val json = parseJsonObject(payloadJson)
         val w = (json["width"]?.asInt(1024) ?: 1024).coerceAtLeast(1)
         val h = (json["height"]?.asInt(768) ?: 768).coerceAtLeast(1)
-        workerCommandExecutor.execute {
-            runCatching { wv.resizeViewport(w, h) }
-        }
+        dispatchWorkerCommand("viewport") { wv.resizeViewport(w, h) }
         return "{\"ok\":true,\"width\":$w,\"height\":$h}"
     }
 
@@ -328,9 +336,7 @@ class WebTestBridgeProtocol(
             "light" -> ThemeMode.LIGHT
             else -> ThemeMode.LIGHT
         }
-        workerCommandExecutor.execute {
-            runCatching { wv.setColorScheme(mode) }
-        }
+        dispatchWorkerCommand("theme") { wv.setColorScheme(mode) }
         return "{\"ok\":true,\"theme\":${quoteJson(if (mode == ThemeMode.DARK) "dark" else "light")}}"
     }
 
@@ -341,7 +347,7 @@ class WebTestBridgeProtocol(
             (function (global) {
                 "use strict";
                 var win = global || window;
-                win.__GENERICUI_DEFER_MAIN_RUNNER__ = true;
+                win.__KJEST_DEFER_MAIN_RUNNER__ = true;
                 var api = win.genericUiTest = win.genericUiTest || {};
                 api.__requestedRuntime = $escapedRuntime;
                 api.__suiteFilter = $escapedFilter;
