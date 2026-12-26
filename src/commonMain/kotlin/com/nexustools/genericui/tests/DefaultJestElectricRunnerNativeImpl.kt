@@ -583,6 +583,13 @@ open class DefaultJestElectricRunnerNativeImpl : JestElectricRunnerNativeImpl {
             pumpUiEvents(16L)
             return true
         }
+        if (component is com.nexustools.genericui.component.form.ComboBox && component.allowCustomInput) {
+            component.isFocused = true
+            component.selectedValue = text
+            component.onSelectionChanged?.invoke(text)
+            pumpUiEvents(16L)
+            return true
+        }
         return false
     }
 
